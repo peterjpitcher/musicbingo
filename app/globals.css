@@ -657,6 +657,129 @@
   min-width: 0;
 }
 
+/* ---- host console on a phone or an unfolded foldable (1080px and below) ----
+   The columns dissolve (display: contents) so each panel is placed by its own
+   class. The React tree is the same at every width: nothing is moved or
+   unmounted when the screen folds or unfolds, only CSS changes. */
+.hm-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.hm-toggles,
+.hm-tv-toggle,
+.ontv-chip {
+  display: none;
+}
+@media (max-width: 1080px) {
+  .host-bar--console {
+    padding: 10px 16px;
+  }
+  .host-bar--console .right > * {
+    min-height: 44px;
+  }
+  .host-main--console {
+    gap: 18px;
+  }
+  .host-main--console > .host-col,
+  .host-main--console > fieldset > .host-col {
+    display: contents;
+  }
+  /* One column, in the order the host needs them. */
+  .hm-now { order: 1; min-width: 0; }
+  .hm-flow { order: 2; min-width: 0; }
+  .hm-list { order: 3; min-width: 0; }
+  .hm-ros { order: 4; min-width: 0; }
+  .hm-toggles {
+    order: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .hm-setup { order: 6; }
+  .hm-tv { order: 7; min-width: 0; }
+  .host-root[data-setup="closed"] .hm-setup,
+  .host-root[data-setup="closed"] .hm-tvs {
+    display: none;
+  }
+}
+/* A folded phone: the bar scrolls away to leave room, and the dock may wrap
+   to two rows, so the page keeps more clear space under the last control. */
+@media (max-width: 1080px) and (max-height: 800px) {
+  .host-bar--console {
+    position: static;
+  }
+}
+@media (max-width: 699px) {
+  .host-bar--console {
+    position: static;
+  }
+  .host-root {
+    padding-bottom: calc(200px + env(safe-area-inset-bottom));
+  }
+}
+/* A touch screen at this size hides the TV preview until asked for, and says
+   in the top bar what the TV shows. */
+@media (max-width: 1080px) and (pointer: coarse) {
+  .host-root[data-tv="closed"] .hm-tv {
+    display: none;
+  }
+  .host-root[data-setup="open"] .hm-tv-toggle,
+  .host-root[data-tv="open"] .hm-tv-toggle {
+    display: inline-flex;
+  }
+  .ontv-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1.5px solid var(--border-gold);
+    color: var(--accent-text);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+}
+/* Wide enough for two columns and tall enough to be worth it: controls on the
+   left, the playlist and the run of show on the right. */
+@media (max-width: 1080px) and (min-width: 700px) and (min-height: 480px) {
+  .host-main--console {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    column-gap: 22px;
+    row-gap: 0;
+  }
+  .hm-now, .hm-flow, .hm-list, .hm-ros, .hm-toggles, .hm-setup, .hm-tv {
+    margin-bottom: 18px;
+    align-self: start;
+  }
+  .hm-now { grid-column: 1; grid-row: 1; }
+  .hm-flow { grid-column: 1; grid-row: 2; }
+  .hm-toggles { grid-column: 1; grid-row: 3; }
+  .hm-setup { grid-column: 1; grid-row: 4; }
+  .hm-tv { grid-column: 1; grid-row: 5; }
+  /* The playlist fills the two rows beside Now Playing and Game Flow, so
+     Run of Show starts level with the setup toggle and leaves no gap. */
+  .hm-list {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    max-height: min(70dvh, 640px);
+    overflow-y: auto;
+  }
+  .hm-list > .panel {
+    flex: 1;
+  }
+  .hm-ros { grid-column: 2; grid-row: 3 / 6; }
+  /* No playlist off the play screens: the run of show takes the top. */
+  .host-main--console[data-play="no"] .hm-ros { grid-row: 1 / 6; }
+}
+
 /* ---- panels: the kit card ---- */
 .panel {
   background: var(--surface);

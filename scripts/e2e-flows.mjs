@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 
 const HOST = "127.0.0.1";
 const PORT = 3100;
@@ -916,7 +916,8 @@ async function main() {
 
   try {
     await waitForServerReady();
-    browser = await chromium.launch({ headless: true });
+    // E2E_BROWSER=webkit runs the flows in Safari's engine (the host console runs on an iPhone).
+    browser = await (process.env.E2E_BROWSER === "webkit" ? webkit : chromium).launch({ headless: true });
 
     // ---------------------------------------------------------- sign-in (M-8)
     const authContext = await browser.newContext();
@@ -1203,6 +1204,193 @@ async function main() {
 
     await flow6Context.close();
 
+    await runFlow(flowResults, "Flow P1: The host console lays out for a phone, an unfolded foldable and a laptop", async () => {
+      const openConsole = async (name, options, { startGame = true } = {}) => {
+        const context = await newStaffContext(browser, staffState, options);
+        await installAppDataMocks(context, { sessions: [makeLiveSessionFixture("flow-live-phone")] });
+        await installSpotifyLiveMocks(context);
+        await context.addInitScript((payload) => {
+          window.localStorage.setItem("music-bingo-live-sessions-v1", JSON.stringify([payload]));
+        }, makeLiveSessionFixture("flow-live-phone"));
+        const page = await context.newPage();
+        await page.goto(`${BASE_URL}/host/flow-live-phone`, { waitUntil: "domcontentloaded" });
+        await page.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+        if (startGame) {
+          await page.getByRole("button", { name: "Start Game 1" }).click();
+          await page.locator(".hm-list").waitFor({ timeout: 15_000 });
+        }
+        return { context, page, name };
+      };
+      const box = async (page, selector) => {
+        const b = await page.locator(selector).first().boundingBox();
+        assert.ok(b, `${selector} should be on screen`);
+        return b;
+      };
+      const visible = (page, selector) => page.locator(selector).first().isVisible();
+      // Top edge of the whole dock: the highest of its three buttons (they may wrap).
+      const dockTop = async (page) => {
+        const tops = [];
+        for (const name of [/Previous Screen|Hide Last Reveal/, /Edit/, /Next|Add Winners|Finish/]) {
+          const b = await page.getByRole("button", { name }).last().boundingBox();
+          if (b) tops.push(b.y);
+        }
+        return tops.length ? Math.min(...tops) : null;
+      };
+      const dockVisible = async (page, label) => {
+        const dock = await dockTop(page);
+        assert.ok(dock !== null, `${label}: the dock should be visible`);
+        const height = page.viewportSize().height;
+        assert.ok(dock < height, `${label}: the dock should sit inside the screen`);
+      };
+      const shot = async (page, name) => {
+        // Set E2E_SHOTS to a folder to keep screenshots of each layout for a look.
+        if (process.env.E2E_SHOTS) await page.screenshot({ path: resolve(process.env.E2E_SHOTS, `${name}.png`) });
+      };
+      const noOverflow = async (page, label) => {
+        const width = page.viewportSize().width;
+        const wide = await page.evaluate((w) => document.documentElement.scrollWidth > w + 1, width);
+        assert.equal(wide, false, `${label}: the page should not scroll sideways`);
+      };
+
+      // Folded phone: one column, setup and TV preview folded away.
+      const phone = await openConsole("phone", {
+        viewport: { width: 400, height: 860 },
+        hasTouch: true,
+        isMobile: true,
+      });
+      try {
+        const now = await box(phone.page, ".hm-now");
+        const list = await box(phone.page, ".hm-list");
+        const ros = await box(phone.page, ".hm-ros");
+        assert.ok(now.y < list.y && list.y < ros.y, "phone: Now Playing, then Playlist, then Run of Show");
+        assert.ok(Math.abs(now.x - ros.x) < 2, "phone: one column");
+        assert.equal(await visible(phone.page, ".hm-setup"), false, "phone: setup starts folded");
+        assert.equal(await visible(phone.page, ".hm-tv"), false, "phone: TV preview starts hidden");
+        assert.equal(await visible(phone.page, "[data-testid=on-tv-chip]"), true, "phone: the top bar says what is on the TV");
+        assert.equal(await visible(phone.page, ".hm-tvs"), false, "phone: the TV pairing section folds with setup");
+        assert.equal(
+          await phone.page.evaluate(() => window.matchMedia("(pointer: coarse)").matches),
+          true,
+          "phone: the emulated device reports a coarse pointer"
+        );
+        await dockVisible(phone.page, "phone");
+        await noOverflow(phone.page, "phone");
+        await shot(phone.page, "phone-closed");
+        for (const h of await phone.page.locator(".host-bar--console .right > *").all()) {
+          if (await h.isVisible()) {
+            const hb = await h.boundingBox();
+            assert.ok(hb.height >= 43.5, `phone: top bar control should be at least 44px tall (got ${hb.height})`);
+          }
+        }
+        // Scrolled to the end, the last control is clear of the dock.
+        await phone.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        const toggleBox = await box(phone.page, ".hm-toggles");
+        const dockEdge = await dockTop(phone.page);
+        assert.ok(toggleBox.y + toggleBox.height <= dockEdge, "phone: the setup toggle is not hidden under the dock");
+        await phone.page.getByRole("button", { name: "Show setup" }).click();
+        assert.equal(await visible(phone.page, ".hm-tvs"), true, "phone: opening setup shows the TV pairing section");
+        await shot(phone.page, "phone-setup-open");
+        await phone.page.getByRole("button", { name: "Hide setup" }).click();
+        await phone.page.evaluate(() => window.scrollTo(0, 0));
+
+        // Same page, same state: unfold to a tablet width without a reload.
+        await phone.page.evaluate(() => {
+          window.__p1Marker = "still here";
+        });
+        await phone.page.setViewportSize({ width: 820, height: 1100 });
+        await phone.page.waitForFunction(() => document.querySelector(".hm-now")?.getBoundingClientRect().x < document.querySelector(".hm-ros")?.getBoundingClientRect().x - 50);
+        assert.equal(
+          await phone.page.evaluate(() => window.__p1Marker),
+          "still here",
+          "unfolding must not reload the console"
+        );
+        await shot(phone.page, "unfolded-820-default");
+        // A folded phone turned on its side is short: back to one column.
+        await phone.page.setViewportSize({ width: 860, height: 400 });
+        await phone.page.waitForFunction(() => {
+          const a = document.querySelector(".hm-now")?.getBoundingClientRect();
+          const b = document.querySelector(".hm-ros")?.getBoundingClientRect();
+          return a && b && Math.abs(a.x - b.x) < 2;
+        }, undefined, { timeout: 5_000 });
+        await shot(phone.page, "phone-landscape-860x400");
+        await phone.page.getByRole("button", { name: "Start Game 1" }).count();
+        assert.equal(await visible(phone.page, ".hm-list"), true, "unfolded: the playlist is still there");
+      } finally {
+        await phone.context.close();
+      }
+
+      for (const [label, viewport] of [
+        ["unfolded portrait 820x1100", { width: 820, height: 1100 }],
+        ["unfolded landscape 1000x760", { width: 1000, height: 760 }],
+      ]) {
+        const tablet = await openConsole(label, { viewport, hasTouch: true, isMobile: true });
+        try {
+          const now = await box(tablet.page, ".hm-now");
+          const ros = await box(tablet.page, ".hm-ros");
+          const list = await box(tablet.page, ".hm-list");
+          assert.ok(now.x < ros.x, `${label}: Now Playing sits left of Run of Show`);
+          assert.ok(list.x > now.x, `${label}: the playlist is in the right column`);
+          assert.equal(await visible(tablet.page, ".hm-setup"), false, `${label}: setup starts folded`);
+          assert.equal(await visible(tablet.page, ".hm-tv"), false, `${label}: TV preview starts hidden`);
+          await shot(tablet.page, `tablet-${viewport.width}-default`);
+          await tablet.page.getByRole("button", { name: "Show setup" }).click();
+          await tablet.page.locator(".hm-setup").waitFor({ state: "visible", timeout: 5_000 });
+          assert.ok((await box(tablet.page, ".hm-setup")).x < ros.x, `${label}: setup opens in the left column`);
+          // The TV preview can still be opened, and it scales to its frame.
+          await tablet.page.getByRole("button", { name: "Show TV preview" }).click();
+          await tablet.page.locator(".tv-frame").waitFor({ state: "visible", timeout: 5_000 });
+          // The scaler refits to the frame once the preview is shown (it measured 0 while hidden).
+          await tablet.page.waitForFunction(() => {
+            const frame = document.querySelector(".tv-frame");
+            const canvas = document.querySelector(".tv-canvas");
+            if (!frame || !canvas) return false;
+            const scale = Number(canvas.style.transform.replace(/[^0-9.]/g, ""));
+            return Number.isFinite(scale) && Math.abs(scale - frame.clientWidth / 1920) < 0.01;
+          }, undefined, { timeout: 5_000 });
+          await shot(tablet.page, `tablet-${viewport.width}-setup-and-tv`);
+          assert.equal(await visible(tablet.page, ".hm-tvs"), true, `${label}: TV pairing shows with setup`);
+          await tablet.page.getByRole("button", { name: "Hide setup" }).click();
+          assert.equal(await visible(tablet.page, ".hm-setup"), false, `${label}: setup folds again`);
+          assert.equal(await visible(tablet.page, ".hm-tvs"), false, `${label}: TV pairing folds again`);
+          // The preview stays open and can still be closed with setup folded.
+          assert.equal(await visible(tablet.page, ".hm-tv-toggle"), true, `${label}: Hide TV preview stays reachable`);
+          await shot(tablet.page, `tablet-${viewport.width}-closed`);
+          await dockVisible(tablet.page, label);
+          await noOverflow(tablet.page, label);
+        } finally {
+          await tablet.context.close();
+        }
+      }
+
+      // Before any game is live there is no playlist: Run of Show takes the top right.
+      const idle = await openConsole("idle", { viewport: { width: 1000, height: 760 }, hasTouch: true, isMobile: true }, { startGame: false });
+      try {
+        const now = await box(idle.page, ".hm-now");
+        const ros = await box(idle.page, ".hm-ros");
+        assert.ok(now.x < ros.x && Math.abs(ros.y - now.y) < 4, "idle tablet: Run of Show sits level with Now Playing");
+        await shot(idle.page, "tablet-1000-idle");
+      } finally {
+        await idle.context.close();
+      }
+
+      // Laptop: exactly the old layout. Preview showing, no setup toggle.
+      const laptop = await openConsole("laptop", { viewport: { width: 1440, height: 900 } });
+      try {
+        assert.equal(await visible(laptop.page, ".hm-tv"), true, "laptop: TV preview is visible");
+        assert.equal(await visible(laptop.page, ".hm-toggles"), false, "laptop: no setup toggle");
+        assert.equal(await visible(laptop.page, ".hm-setup"), true, "laptop: setup panels always show");
+        assert.equal(await visible(laptop.page, "[data-testid=on-tv-chip]"), false, "laptop: no top bar chip");
+        const tv = await box(laptop.page, ".hm-tv");
+        const ros = await box(laptop.page, ".hm-ros");
+        const now = await box(laptop.page, ".hm-now");
+        assert.ok(tv.x < now.x && ros.x < now.x, "laptop: preview and run of show left, controls right");
+        assert.ok(tv.y < ros.y, "laptop: preview above run of show");
+        await noOverflow(laptop.page, "laptop");
+      } finally {
+        await laptop.context.close();
+      }
+    });
+
     const flow7Context = await newStaffContext(browser, staffState);
     await installAppDataMocks(flow7Context, { sessions: [makeLiveSessionFixture("flow-live-fallback")] });
     await installSpotifyLiveMocks(flow7Context, { canControlPlayback: false });
@@ -1341,7 +1529,12 @@ async function main() {
 
     await flow10Context.close();
 
-    const flow11Context = await newStaffContext(browser, staffState, { permissions: ["clipboard-read", "clipboard-write"] });
+    // WebKit has no clipboard permissions to grant; the flow pastes through the page instead.
+    const flow11Context = await newStaffContext(
+      browser,
+      staffState,
+      process.env.E2E_BROWSER === "webkit" ? {} : { permissions: ["clipboard-read", "clipboard-write"] }
+    );
     await installAppDataMocks(flow11Context);
     await installSpotifyMocks(flow11Context, { initialConnected: false });
     const flow11Page = await flow11Context.newPage();

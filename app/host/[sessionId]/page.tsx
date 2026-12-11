@@ -286,6 +286,11 @@ export default function HostSessionControllerPage() {
   const [brand, setBrand] = useState<BrandConfig | null>(null);
   const [editing, setEditing] = useState<boolean>(false);
   const [contentCollapsed, setContentCollapsed] = useState<boolean>(false);
+  // Phone and tablet layout (1080px and below): the setup panels and the TV
+  // preview start folded away. CSS does the hiding (data attributes on the
+  // root), so nothing is ever unmounted when the screen folds or unfolds.
+  const [setupOpen, setSetupOpen] = useState<boolean>(false);
+  const [tvPreviewOpen, setTvPreviewOpen] = useState<boolean>(false);
   // TV preview scale (ResizeObserver on the frame container)
   const [previewScale, setPreviewScale] = useState<number>(0.27);
   const tvFrameRef = useRef<HTMLDivElement | null>(null);
@@ -308,9 +313,10 @@ export default function HostSessionControllerPage() {
   // TV preview scale: fit the 1920px canvas into the frame container.
   useEffect(() => {
     const fit = (): void => {
-      if (tvFrameRef.current) {
-        setPreviewScale(tvFrameRef.current.clientWidth / 1920);
-      }
+      // A hidden preview (display: none) measures 0: keep the last good scale
+      // rather than setting 0 or NaN, and refit when it is shown again.
+      const width = tvFrameRef.current?.clientWidth ?? 0;
+      if (width > 0) setPreviewScale(width / 1920);
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -1911,10 +1917,14 @@ export default function HostSessionControllerPage() {
 
   return (
     <EditContext.Provider value={editValue}>
-        <div className="host-root pb-[calc(110px+env(safe-area-inset-bottom))]">
+        <div
+          className="host-root pb-[calc(110px+env(safe-area-inset-bottom))]"
+          data-setup={setupOpen ? "open" : "closed"}
+          data-tv={tvPreviewOpen ? "open" : "closed"}
+        >
 
           {/* ---- Top bar ---- */}
-          <div className="host-bar">
+          <div className="host-bar host-bar--console">
             <div className="brandlock">
               <AnchorLogo height={40} priority />
               <div className="host-title">
@@ -1923,6 +1933,10 @@ export default function HostSessionControllerPage() {
               </div>
             </div>
             <div className="right">
+              {/* What the TV shows now (phone and tablet only, where the preview is folded away) */}
+              <span className="ontv-chip" data-testid="on-tv-chip">
+                On TV: {SHOW_SCREENS.find((s) => s.id === currentScreenId)?.short ?? currentScreenId}
+              </span>
               {/* Spotify status pill */}
               <span className={`statuspill${spotifyDisconnected || !runtime.spotifyControlAvailable ? " warn" : ""}`}>
                 <span className="led" />
@@ -2094,14 +2108,14 @@ export default function HostSessionControllerPage() {
           {/* ---- Main 2-col layout ----
               Read only without control (spec M-9): every control in the
               columns is disabled until this device takes over. */}
+          <div className="host-main host-main--console" data-play={isOnPlayScreen ? "yes" : "no"}>
           <fieldset disabled={!isController} className="contents">
-          <div className="host-main">
 
             {/* LEFT — TV preview + run of show */}
             <div className="host-col">
 
               {/* TV preview panel */}
-              <div className="panel tv-wrap">
+              <div className="panel tv-wrap hm-tv">
                 <h2>
                   On The TV Now{" "}
                   <span className="meta">
@@ -2134,7 +2148,7 @@ export default function HostSessionControllerPage() {
               </div>
 
               {/* Run Of Show panel */}
-              <div className="panel">
+              <div className="panel hm-ros">
                 <h2>
                   Run Of Show{" "}
                   <span className="meta">
@@ -2171,6 +2185,7 @@ export default function HostSessionControllerPage() {
             <div className="host-col">
 
               {/* Now Playing panel */}
+              <div className="hm-now">
               <NowPlayingPanel
                 track={panelTrack}
                 playing={panelPlaying}
@@ -2235,8 +2250,10 @@ export default function HostSessionControllerPage() {
                 }}
                 onRestart={restartSong}
               />
+              </div>
 
               {/* Game Flow panel */}
+              <div className="hm-flow">
               <GameFlowPanel
                 mode={runtime.mode}
                 activeGame={runtime.activeGameNumber}
@@ -2286,7 +2303,10 @@ export default function HostSessionControllerPage() {
                   return true;
                 }}
               />
+              </div>
 
+              {/* Setup group: folded away on phone and tablet until opened */}
+              <div className="hm-setup">
               {/* Content panel */}
               <ContentPanel
                 get={editValue.get}
@@ -2336,23 +2356,47 @@ export default function HostSessionControllerPage() {
                   void saveSongTiming(inputs);
                 }}
               />
+              </div>
 
               {/* Playlist panel — only on play screens */}
               {isOnPlayScreen && (
+                <div className="hm-list">
                 <PlaylistPanel
                   playlist={playlistTracks.map((t) => ({ title: t.title, artist: t.artist }))}
                   currentIdx={currentTrackIdx}
                   activeGame={runtime.activeGameNumber}
                   theme={gameThemeLabel}
                 />
+                </div>
               )}
             </div>
-          </div>
           </fieldset>
+
+          {/* Setup and TV preview toggles (1080px and below only). Outside the
+              read-only fieldset: they change the view, never the game. */}
+          <div className="hm-toggles">
+            <button
+              type="button"
+              className={buttonClass({ variant: "outline", size: "lg", className: "w-full" })}
+              aria-expanded={setupOpen}
+              onClick={() => setSetupOpen((o) => !o)}
+            >
+              {setupOpen ? "Hide setup" : "Show setup"}
+            </button>
+            <button
+              type="button"
+              className={`hm-tv-toggle ${buttonClass({ variant: "outline", size: "lg", className: "w-full" })}`}
+              aria-pressed={tvPreviewOpen}
+              onClick={() => setTvPreviewOpen((o) => !o)}
+            >
+              {tvPreviewOpen ? "Hide TV preview" : "Show TV preview"}
+            </button>
+          </div>
+          </div>
 
           {/* ---- TVs: pair the pub screen, or hand out a TV link (spec M-9) ----
               Outside the read-only fieldset: pairing and links never change the game. */}
-          <section className="mx-auto grid max-w-[1560px] gap-[22px] px-4 pb-6 sm:px-6 lg:grid-cols-2" aria-label="TVs">
+          <section className="hm-tvs mx-auto grid max-w-[1560px] gap-[22px] px-4 pb-6 sm:px-6 lg:grid-cols-2" aria-label="TVs">
             <div className="panel">
               <PairTvForm action={pairTv} bare />
             </div>
@@ -2402,7 +2446,18 @@ export default function HostSessionControllerPage() {
                 type="button"
                 className={buttonClass({ variant: editing ? "primary" : "outline", size: "sm" })}
                 style={{ minHeight: 46, padding: "0 18px" }}
-                onClick={() => setEditing((e) => !e)}
+                onClick={() => {
+                  // Editing happens inside the TV preview: make sure it is
+                  // showing, and bring it into view on a phone, where it sits
+                  // below the controls.
+                  if (!editing) {
+                    setTvPreviewOpen(true);
+                    window.requestAnimationFrame(() => {
+                      document.querySelector(".hm-tv")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    });
+                  }
+                  setEditing((e) => !e);
+                }}
                 disabled={!isController}
                 title="Toggle click-to-edit mode for TV content"
               >
