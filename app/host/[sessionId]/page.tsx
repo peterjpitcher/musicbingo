@@ -377,9 +377,11 @@ export default function HostSessionControllerPage() {
   // Once loaded, resolve challenge songs and intro song to their exact Spotify track IDs.
   // playlistRetryCount is incremented by the Retry button to force a re-fetch after failure.
   useEffect(() => {
-    const game = runtime.activeGameNumber
-      ? session?.games.find((g) => g.gameNumber === runtime.activeGameNumber) ?? null
-      : null;
+    // Before a game starts, load game 1's playlist so the song list shows
+    // Spotify's own order (the playlist was shuffled when it was made, so the
+    // prep list's order is not the order it plays in).
+    const gameNumber = runtime.activeGameNumber ?? 1;
+    const game = session?.games.find((g) => g.gameNumber === gameNumber) ?? null;
     const playlistId = game?.playlistId ?? null;
     // Skip if no playlist, already successfully loaded, or a fetch is already in flight.
     if (!playlistId || playlistId === loadedPlaylistIdRef.current || playlistId === fetchingPlaylistIdRef.current) return;
@@ -559,6 +561,18 @@ export default function HostSessionControllerPage() {
     query.addEventListener?.("change", onChange);
     return () => query.removeEventListener?.("change", onChange);
   }, []);
+  // The split view (an unfolded phone or a tablet): the playlist and the run
+  // of show share the right column. Must match the two-column rule in
+  // app/globals.css.
+  const [sideBySide, setSideBySide] = useState<boolean>(false);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 1080px) and (min-width: 700px) and (min-height: 480px)");
+    setSideBySide(query.matches);
+    const onChange = (): void => setSideBySide(query.matches);
+    query.addEventListener?.("change", onChange);
+    return () => query.removeEventListener?.("change", onChange);
+  }, []);
   // "Run the show on this phone instead" turns the remote off for this tab.
   const [remoteOptOut, setRemoteOptOut] = useState<boolean>(false);
   const remoteOptOutRef = useRef(false);
@@ -619,7 +633,6 @@ export default function HostSessionControllerPage() {
     [sessionId, deviceId]
   );
 
-  const sentNoticeTimerRef = useRef<number | null>(null);
   const recentSendsRef = useRef<Map<string, number>>(new Map());
   const sendIntent = useCallback(
     async (action: RemoteAction, args: RemoteArgs): Promise<boolean> => {
@@ -647,13 +660,9 @@ export default function HostSessionControllerPage() {
         setError(data?.error ?? "Could not send that to the laptop.");
         return false;
       }
+      // No "Sent" notice (Peter, 11 December 2026): it made the page jump on
+      // every press. The phone shows the result once the laptop has run it.
       setError("");
-      setNoticeVariant("success");
-      setNotice("Sent");
-      if (sentNoticeTimerRef.current !== null) window.clearTimeout(sentNoticeTimerRef.current);
-      sentNoticeTimerRef.current = window.setTimeout(() => {
-        setNotice((current) => (current === "Sent" ? "" : current));
-      }, 1_500);
       return true;
     },
     [sendIntentRaw]
@@ -2345,6 +2354,8 @@ export default function HostSessionControllerPage() {
         : [];
   const listCurrentIdx = (() => {
     const current = runtime.currentTrack;
+    // Before a game starts nothing in the game's list is "now" (pre-show music is another playlist).
+    if (runtime.activeGameNumber == null) return -1;
     if (playlistTracks.length > 0) {
       if (!current?.trackId) return isOnPlayScreen ? 0 : -1;
       const idx = playlistTracks.findIndex((t) => t.trackId === current.trackId);
@@ -2359,6 +2370,40 @@ export default function HostSessionControllerPage() {
       return candidate === title || (candidate.length > 3 && (title.startsWith(candidate) || candidate.startsWith(title)));
     });
   })();
+
+  const rosPanel = (
+    <div className="panel hm-ros">
+      <h2>
+        Run Of Show{" "}
+        <span className="meta">
+          {SHOW_SCREENS.findIndex((s) => s.id === currentScreenId) + 1} / {SHOW_SCREENS.length}
+        </span>
+      </h2>
+      <div className="ros">
+        {SHOW_SCREENS.map((step, i) => {
+          const isCurrent = step.id === currentScreenId;
+          const currentIdx2 = SHOW_SCREENS.findIndex((s) => s.id === currentScreenId);
+          const isDone = i < currentIdx2;
+          return (
+            <button
+              key={step.id}
+              type="button"
+              className={`ros-step${isCurrent ? " live" : isDone ? " done" : ""}`}
+              onClick={() => act("goto_screen", { screenId: step.id })}
+            >
+              <span className="idx">{String(i + 1).padStart(2, "0")}</span>
+              <span>
+                <span className="lbl">{step.short}</span>
+                <br />
+                <span className="sub">{step.sub}</span>
+              </span>
+              {isCurrent && <span className="nowtag">● On TV</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   return (
     <EditContext.Provider value={editValue}>
@@ -2638,38 +2683,9 @@ export default function HostSessionControllerPage() {
 
               </div>
 
-              {/* Run Of Show panel */}
-              <div className="panel hm-ros">
-                <h2>
-                  Run Of Show{" "}
-                  <span className="meta">
-                    {SHOW_SCREENS.findIndex((s) => s.id === currentScreenId) + 1} / {SHOW_SCREENS.length}
-                  </span>
-                </h2>
-                <div className="ros">
-                  {SHOW_SCREENS.map((step, i) => {
-                    const isCurrent = step.id === currentScreenId;
-                    const currentIdx2 = SHOW_SCREENS.findIndex((s) => s.id === currentScreenId);
-                    const isDone = i < currentIdx2;
-                    return (
-                      <button
-                        key={step.id}
-                        type="button"
-                        className={`ros-step${isCurrent ? " live" : isDone ? " done" : ""}`}
-                        onClick={() => act("goto_screen", { screenId: step.id })}
-                      >
-                        <span className="idx">{String(i + 1).padStart(2, "0")}</span>
-                        <span>
-                          <span className="lbl">{step.short}</span>
-                          <br />
-                          <span className="sub">{step.sub}</span>
-                        </span>
-                        {isCurrent && <span className="nowtag">● On TV</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* Run Of Show panel: here on the laptop and in a single column;
+                  under the playlist in the split view (see sideBySide). */}
+              {!sideBySide && rosPanel}
             </div>
 
             {/* RIGHT — control panels */}
@@ -2790,7 +2806,11 @@ export default function HostSessionControllerPage() {
               {/* Playlist panel: the songs played and to come. Always in the right
                   column of the split layout; off the play screens the laptop
                   layout hides it with CSS (data-play="no"). */}
-              {listTracks.length > 0 && (
+              {sideBySide ? (
+                // Split view: the playlist, then the run of show straight under
+                // it, stacked on their own so the left column never spaces them.
+                <div className="hm-side">
+                  {listTracks.length > 0 && (
                 <div className="hm-list">
                 <PlaylistPanel
                   playlist={listTracks}
@@ -2799,6 +2819,20 @@ export default function HostSessionControllerPage() {
                   theme={gameThemeLabel}
                 />
                 </div>
+                  )}
+                  {rosPanel}
+                </div>
+              ) : (
+                listTracks.length > 0 && (
+                <div className="hm-list">
+                <PlaylistPanel
+                  playlist={listTracks}
+                  currentIdx={listCurrentIdx}
+                  activeGame={runtime.activeGameNumber}
+                  theme={gameThemeLabel}
+                />
+                </div>
+                )
               )}
             </div>
           </fieldset>

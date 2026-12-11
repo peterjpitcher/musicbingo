@@ -1521,7 +1521,12 @@ async function main() {
           const now = await box(page, ".hm-now");
           assert.ok(list.x > now.x && Math.abs(list.x - ros.x) < 4, "idle two-column: the song list is in the right column");
           assert.ok(list.y < ros.y, "idle two-column: the song list sits above Run of Show");
-          assert.equal(await page.locator(".hm-list .pl li").count(), 26, "the game's own song list fills it before Spotify answers");
+          // Before a game starts the list is game 1's Spotify playlist, in Spotify's order.
+          await page.waitForFunction(() => document.querySelectorAll(".hm-list .pl li").length === 2, null, { timeout: 10_000 });
+          const listAgain = await box(page, ".hm-list");
+          const rosAgain = await box(page, ".hm-ros");
+          const gap = rosAgain.y - (listAgain.y + listAgain.height);
+          assert.ok(gap >= 0 && gap < 40, `Run of Show sits straight under the song list (gap ${Math.round(gap)}px)`);
           assert.equal(await page.locator(".hm-list .pl li.cur").count(), 0, "no song is marked as playing before a game starts");
         } finally {
           await context.close();
@@ -1630,7 +1635,7 @@ async function main() {
         const next = phone.page.getByRole("button", { name: /Next Screen/ });
         await waitUntilEnabled(next, 15_000);
         await next.click();
-        await phone.page.getByText("Sent", { exact: true }).waitFor({ timeout: 5_000 });
+        assert.equal(await phone.page.getByText("Sent", { exact: true }).count(), 0, "no Sent notice to make the page jump");
         await waitStep(laptop.page, "Running Order");
         // The phone follows the laptop and shows the result.
         await waitStep(phone.page, "Running Order");
