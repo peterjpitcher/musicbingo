@@ -59,6 +59,21 @@ describe("validateRuntimeState — screen/content/variant fields", () => {
     expect(out).not.toBeNull();
     expect(out!.screenId).toBeUndefined();
   });
+  it("keeps a well-formed playbackDevice, trimmed and capped, and defaults to null", () => {
+    expect(validateRuntimeState(validRuntime())!.playbackDevice).toBeNull();
+    const out = validateRuntimeState(validRuntime({
+      playbackDevice: { id: " abc ", name: "  Cupboard laptop ", type: "Computer", extra: 1 },
+    }));
+    expect(out!.playbackDevice).toEqual({ id: "abc", name: "Cupboard laptop", type: "Computer" });
+    const long = validateRuntimeState(validRuntime({ playbackDevice: { id: "x".repeat(500), name: "n".repeat(500), type: "t" } }));
+    expect(long!.playbackDevice!.id).toHaveLength(200);
+    expect(long!.playbackDevice!.name).toHaveLength(120);
+  });
+  it("drops a malformed playbackDevice", () => {
+    for (const bad of [{ id: "a" }, { name: "n" }, { id: 5, name: "n" }, "laptop", []]) {
+      expect(validateRuntimeState(validRuntime({ playbackDevice: bad }))!.playbackDevice).toBeNull();
+    }
+  });
   it("omits an unknown screenId and sanitises content", () => {
     const out = validateRuntimeState(validRuntime({ screenId: "bogus", content: { winPrize: "Voucher", junk: 1 }, welcomeVariant: "C" }));
     expect(out!.screenId).toBeUndefined();

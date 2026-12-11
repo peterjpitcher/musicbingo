@@ -9,6 +9,7 @@ import {
   type LiveScoreToast,
   type LiveTeamScore,
   type LiveTrackSnapshot,
+  type PlaybackDevice,
   type PlayedTrack,
 } from "@/lib/live/types";
 import { asNumber, asString, isObject, validateLiveSession as _validateLiveSession, validateRevealConfig } from "@/lib/live/validate";
@@ -198,6 +199,16 @@ function sanitizeScoreToast(input: unknown): LiveScoreToast | null {
   };
 }
 
+/** A pinned speaker needs a real id and name; anything else means "not pinned". */
+export function sanitizePlaybackDevice(input: unknown): PlaybackDevice | null {
+  if (!isObject(input)) return null;
+  const id = asString(input.id)?.trim().slice(0, 200);
+  const name = asString(input.name)?.trim().slice(0, 120);
+  if (!id || !name) return null;
+  const type = asString(input.type)?.trim().slice(0, 40) || "Unknown";
+  return { id, name, type };
+}
+
 export function validateRuntimeState(input: unknown): LiveRuntimeState | null {
   if (!isObject(input)) return null;
   const version = asString(input.version);
@@ -272,6 +283,8 @@ export function validateRuntimeState(input: unknown): LiveRuntimeState | null {
   }
   welcomeSong ??= DEFAULT_WELCOME_SONG;
 
+  const playbackDevice = sanitizePlaybackDevice(input.playbackDevice);
+
   return {
     version: LIVE_RUNTIME_VERSION,
     sessionId,
@@ -319,6 +332,7 @@ export function validateRuntimeState(input: unknown): LiveRuntimeState | null {
     ...(welcomeVariant ? { welcomeVariant } : {}),
     ...(titleVariant ? { titleVariant } : {}),
     welcomeSong,
+    playbackDevice,
     updatedAtMs,
   };
 }

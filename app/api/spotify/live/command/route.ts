@@ -331,6 +331,8 @@ export async function POST(request: NextRequest) {
   }
 
   let deviceId = asString(payload.deviceId) ?? undefined;
+  // The console pinned a speaker: never send the music anywhere else.
+  const pinned = Boolean(deviceId);
   let usedFallbackDevice = false;
   let devices: SpotifyLiveDevice[] | null = null;
 
@@ -431,6 +433,27 @@ export async function POST(request: NextRequest) {
             hostWarning: null,
           },
           { headers: { "Cache-Control": "no-store" } }
+        );
+        applyTokenCookies(response, tokenResult, secure);
+        return response;
+      }
+
+      if (pinned && err.code === "NO_ACTIVE_DEVICE") {
+        const message =
+          "The speaker this game is set to is not open in Spotify. Open Spotify on that laptop, or choose another speaker.";
+        logCommandFailure({ action, err, state, usedFallbackDevice });
+        const response = NextResponse.json(
+          {
+            ok: false,
+            action,
+            connected: true,
+            canControlPlayback: state?.canControlPlayback ?? false,
+            activeDevice: state?.activeDevice ?? null,
+            playback: state?.playback ?? null,
+            warnings: [...(state?.warnings ?? []), message],
+            error: { code: "PINNED_DEVICE_MISSING", message },
+          },
+          { status: 409, headers: { "Cache-Control": "no-store" } }
         );
         applyTokenCookies(response, tokenResult, secure);
         return response;
