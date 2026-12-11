@@ -43,6 +43,19 @@ export function queueRuntime(sessionId: string, runtime: LiveRuntimeState): void
   }
 }
 
+/**
+ * Whether a save queued on this device (one that could not reach the server)
+ * is older than the game the server now holds, so sending it would put an
+ * out-of-date game over the live one. Such a save is dropped, never sent.
+ */
+export function isQueuedRuntimeStale(
+  queued: Pick<LiveRuntimeState, "updatedAtMs"> | null,
+  server: Pick<LiveRuntimeState, "updatedAtMs"> | null
+): boolean {
+  if (!queued || !server) return false;
+  return !(queued.updatedAtMs > server.updatedAtMs);
+}
+
 export function clearQueuedRuntime(sessionId: string): void {
   if (!canUseStorage()) return;
   try {
@@ -104,6 +117,20 @@ export async function pushRuntimeState(
           screenId: runtime.screenId ?? null,
           trackId: runtime.currentTrack?.trackId ?? null,
           updatedAtMs: runtime.updatedAtMs,
+          // Every team's total and the latest award ride on every save, so a
+          // night's scoring can be checked afterwards from session_events
+          // (Peter, 11 December 2026). Totals, never shown on the TV.
+          scores: runtime.teamScores.map((team) => ({ id: team.id, name: team.name, score: team.score })),
+          lastAward: runtime.scoreToast
+            ? {
+                id: runtime.scoreToast.id,
+                teamId: runtime.scoreToast.teamId,
+                teamName: runtime.scoreToast.teamName,
+                points: runtime.scoreToast.points,
+                label: runtime.scoreToast.label,
+                atMs: runtime.scoreToast.createdAtMs,
+              }
+            : null,
         },
         runtime,
         expectedVersion: options.expectedVersion,

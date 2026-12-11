@@ -66,6 +66,7 @@ import {
 import { readRuntimeState, writeRuntimeState } from "@/lib/live/storage";
 import {
   clearQueuedRuntime,
+  isQueuedRuntimeStale,
   pushRuntimeState,
   queueRuntime,
   readQueuedRuntime,
@@ -97,6 +98,11 @@ import {
   type LiveTrackSnapshot,
   type RevealConfig,
 } from "@/lib/live/types";
+
+// Reading the game from the server on open: tries before the console gives up.
+const RUNTIME_LOAD_ATTEMPTS = 4;
+const RUNTIME_LOAD_ERROR =
+  "Could not read this game from the server, so this console has not taken control and has changed nothing. Check the connection, then reload this page.";
 
 const AWARD_PRESETS: AwardPreset[] = [
   { label: "1 Line", points: 15 },
@@ -217,7 +223,12 @@ export default function HostSessionControllerPage() {
   useEffect(() => {
     if (sessionId) setDeviceId(ensureHostDeviceId(sessionId));
   }, [sessionId]);
-  const control = useHostControl(sessionId, deviceId);
+  // Set once this game's runtime has been read from the server. Until then
+  // this tab never asks for control, so it can never save a blank or
+  // out-of-date game over the live one (the reset of 11 December 2026: a
+  // phone reloaded, took control, could not read the game and saved a blank one).
+  const [runtimeReady, setRuntimeReady] = useState<boolean>(false);
+  const control = useHostControl(sessionId, runtimeReady ? deviceId : null);
   const isController = control.state.status === "held";
   const { markLost, takeOver, release: releaseControl, takeIfReleased } = control;
   const isControllerRef = useRef(false);
@@ -461,6 +472,9 @@ export default function HostSessionControllerPage() {
       versionRef.current = data.version;
       if (data.runtime) {
         const adopted = withDefaultWelcomeSong(data.runtime);
+        // A save queued before this (made from an older game) must never follow it.
+        pendingSaveRef.current = null;
+        clearQueuedRuntime(sessionId);
         adoptedRuntimeRef.current = adopted;
         runtimeRef.current = adopted;
         setRuntime(adopted);
@@ -1118,18 +1132,38 @@ export default function HostSessionControllerPage() {
         }
         setSession(loaded);
         setError("");
-        let serverRuntime: LiveRuntimeState | null = null;
-        try {
-          const runtimeRes = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/runtime`, {
-            cache: "no-store",
-          });
-          if (runtimeRes.ok) {
-            const stored = (await runtimeRes.json()) as { runtime: LiveRuntimeState | null; version: number };
-            serverRuntime = stored.runtime;
-            versionRef.current = stored.version;
+        // The game as the server has it. A console never starts without it:
+        // a few tries, then an error, and never a blank game in its place.
+        let stored: { runtime: LiveRuntimeState | null; version: number } | null = null;
+        for (let attempt = 0; attempt < RUNTIME_LOAD_ATTEMPTS && !stored; attempt += 1) {
+          if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, 1_500));
+          if (cancelled) return;
+          try {
+            const runtimeRes = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/runtime`, {
+              cache: "no-store",
+            });
+            assertSignedIn(runtimeRes);
+            if (runtimeRes.ok) {
+              const body = (await runtimeRes.json()) as { runtime?: LiveRuntimeState | null; version?: unknown };
+              if (typeof body.version === "number") stored = { runtime: body.runtime ?? null, version: body.version };
+            }
+          } catch (err) {
+            if (err instanceof SignInRequiredError) return;
           }
-        } catch {}
-        const persistedRuntime = readRuntimeState(sessionId);
+        }
+        if (cancelled) return;
+        if (!stored) {
+          setError(RUNTIME_LOAD_ERROR);
+          return;
+        }
+        versionRef.current = stored.version;
+        const serverRuntime = stored.runtime;
+        // A save this device queued earlier and never sent is dropped when
+        // the server's game is newer: sending it on taking control would put
+        // an old game over the live one.
+        if (isQueuedRuntimeStale(readQueuedRuntime(sessionId), serverRuntime)) clearQueuedRuntime(sessionId);
+        // Only a game the server has never saved may start from this device's own copy.
+        const persistedRuntime = serverRuntime ? null : readRuntimeState(sessionId);
         const initial = withDefaultWelcomeSong({
           ...(serverRuntime ?? persistedRuntime ?? makeEmptyRuntimeState(sessionId)),
           revealConfig: loaded.revealConfig,
@@ -1138,6 +1172,7 @@ export default function HostSessionControllerPage() {
         runtimeRef.current = initial;
         // The server's own runtime is not saved straight back.
         if (serverRuntime) adoptedRuntimeRef.current = initial;
+        setRuntimeReady(true);
       } catch (err: any) {
         if (!cancelled) setError(err?.message ?? "Failed to load session.");
       }
@@ -2959,7 +2994,7 @@ export default function HostSessionControllerPage() {
             onClose={() => setAwardModalOpen(false)}
             onAddTeam={(name) => void act("add_team", { name })}
             onRemoveTeam={(teamId) => void act("remove_team", { teamId })}
-            onAward={(team, points, label) => void act("award", { teamId: team.id, points, label })}
+            onAward={(team, points, label) => act("award", { teamId: team.id, points, label })}
           />
         </div>
     </EditContext.Provider>
