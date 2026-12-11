@@ -9,8 +9,8 @@ Findings:
 - The console is one column below 1080px wide, with a large TV preview at the top (`app/globals.css:629-640`). The iPhone Duo's unfolded width must be measured in the simulator before choosing the breakpoint.
 
 - [x] Phase 0 (next show, PR #41): pin the laptop's Spotify as the speaker for the game and send it with every command; route test; show-night checklist
-- [ ] Phase 1: phone layout. Unfolded: left = Now Playing, Game Flow; right = Playlist (songs played and left), Run of Show beneath; pinned top bar (Spotify status, Award Points, on-TV label) and Prev/Next dock; Setup panels (Content, Welcome Song, Timing, Pair TV, TV links) folded into one Setup section; TV preview hidden on the phone. Folded: one column in that order. CSS only, so folding never reloads the engine. Laptop layout above 1080px unchanged. Playwright at the measured sizes plus a simulator check folded, half open and open
-- [ ] Phase 2: iOS hardening: full-page Spotify sign-in fallback, a warning if the phone refuses to stay awake, a speaker picker
+- [x] Phase 1 (PR #42): phone layout. Unfolded: left = Now Playing, Game Flow; right = Playlist (songs played and left), Run of Show beneath; pinned top bar (Spotify status, Award Points, on-TV label) and Prev/Next dock; Setup panels (Content, Welcome Song, Timing, Pair TV, TV links) folded into one Setup section; TV preview hidden on the phone. Folded: one column in that order. CSS only, so folding never reloads the engine. Laptop layout above 1080px unchanged. Playwright at the measured sizes plus a simulator check folded, half open and open
+- [x] Phase 2: iOS hardening: full-page Spotify sign-in fallback, a warning if the phone refuses to stay awake (the speaker picker shipped in Phase 0)
 - [ ] Phase 3: laptop safety net: the TV window on the laptop skips a song that overruns by about 8s, only if that same song is still playing (no double skip)
 
 ---
