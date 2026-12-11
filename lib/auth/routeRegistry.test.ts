@@ -106,9 +106,9 @@ describe("the route registry", () => {
     expect(onDisk).not.toContain("/api/admin/unlock");
   });
 
-  test("32 routes, 25 of them for signed-in staff only (including all 13 Spotify routes)", () => {
-    expect(ROUTE_REGISTRY).toHaveLength(32);
-    expect(ROUTE_REGISTRY.filter((r) => r.protection === "staff")).toHaveLength(25);
+  test("34 routes, 27 of them for signed-in staff only (including all 13 Spotify routes)", () => {
+    expect(ROUTE_REGISTRY).toHaveLength(34);
+    expect(ROUTE_REGISTRY.filter((r) => r.protection === "staff")).toHaveLength(27);
     const spotify = ROUTE_REGISTRY.filter((r) => r.path.startsWith("/api/spotify/"));
     expect(spotify).toHaveLength(13);
     expect(spotify.every((r) => r.protection === "staff")).toBe(true);

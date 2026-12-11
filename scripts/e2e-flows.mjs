@@ -534,11 +534,32 @@ async function installSpotifyLiveMocks(context, options = {}) {
   return state;
 }
 
+/**
+ * State shared by several browser contexts (the laptop and the phone), so two
+ * consoles see one game: the sessions, the saved runtimes and versions, the
+ * control lock (held by a device, with the server's "silent for N seconds"
+ * rule) and the phone remote's queue. `timeScale` multiplies the time the
+ * stand-in reports as silent, so a flow can wait seconds, not 30, for the
+ * takeover rule (the app's own 30 second constants are untouched).
+ */
+function makeSharedAppState({ sessions = [], timeScale = 1 } = {}) {
+  return {
+    sessions: new Map(sessions.map((session) => [session.id, session])),
+    runtimes: new Map(),
+    versions: new Map(),
+    control: { controllerId: null, seenAt: 0, timeScale, dropRelease: false },
+    intents: [],
+    nextIntentId: 1,
+    intentLog: [],
+  };
+}
+
 async function installAppDataMocks(context, options = {}) {
-  const sessions = new Map((options.sessions ?? []).map((session) => [session.id, session]));
-  const runtimes = new Map();
+  const shared = options.shared ?? null;
+  const sessions = shared?.sessions ?? new Map((options.sessions ?? []).map((session) => [session.id, session]));
+  const runtimes = shared?.runtimes ?? new Map();
   // The server's runtime version per game (spec M-9): every landed save bumps it.
-  const versions = new Map();
+  const versions = shared?.versions ?? new Map();
   const versionOf = (sessionId) => versions.get(sessionId) ?? 0;
   const jsonHeaders = { "Cache-Control": "no-store" };
   // Lets a flow make the host's saves fail: null (saves land) or a function
@@ -605,17 +626,95 @@ async function installAppDataMocks(context, options = {}) {
     }
   );
 
-  // The server-held control lock: this stand-in always grants it.
+  // The server-held control lock: this stand-in always grants it, unless the
+  // flow shares state between contexts, when it behaves like the server's lock.
+  const silentSeconds = () => {
+    const c = shared.control;
+    return c.controllerId ? Math.floor(((Date.now() - c.seenAt) * c.timeScale) / 1000) : null;
+  };
   await context.route(
     (url) => /^\/api\/sessions\/[^/]+\/control$/.test(url.pathname),
     async (route) => {
       const parts = new URL(route.request().url()).pathname.split("/");
       const sessionId = decodeURIComponent(parts.at(-2) ?? "");
+      if (!shared) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          headers: jsonHeaders,
+          body: JSON.stringify({ ok: true, version: versionOf(sessionId) }),
+        });
+        return;
+      }
+      const c = shared.control;
+      const device = route.request().headers()["x-host-device"] ?? null;
+      const method = route.request().method();
+      const answer = (status, body) =>
+        route.fulfill({ status, contentType: "application/json", headers: jsonHeaders, body: JSON.stringify(body) });
+      const refused = () =>
+        answer(409, { ok: false, reason: "not_controller", version: versionOf(sessionId), secondsSinceSeen: silentSeconds() });
+      if (method === "DELETE") {
+        if (c.controllerId === device && !c.dropRelease) {
+          c.controllerId = null;
+          c.seenAt = 0;
+        }
+        await answer(200, { ok: true, version: versionOf(sessionId) });
+      } else if (method === "POST") {
+        const silent = silentSeconds();
+        if (c.controllerId === null || c.controllerId === device || (silent !== null && silent >= 30)) {
+          c.controllerId = device;
+          c.seenAt = Date.now();
+          await answer(200, { ok: true, version: versionOf(sessionId) });
+        } else {
+          await refused();
+        }
+      } else if (c.controllerId === device) {
+        c.seenAt = Date.now();
+        await answer(200, { ok: true, version: versionOf(sessionId) });
+      } else {
+        await refused();
+      }
+    }
+  );
+
+  // The phone remote's queue (migration 20261211170000). Without shared
+  // state it accepts and discards, and the console in control finds it empty.
+  await context.route(
+    (url) => /^\/api\/sessions\/[^/]+\/intents$/.test(url.pathname),
+    async (route) => {
+      const payload = route.request().postDataJSON?.() ?? {};
+      if (shared) {
+        const id = shared.nextIntentId++;
+        shared.intents.push({ id, action: payload.action, args: payload.args ?? {} });
+        shared.intentLog.push({ action: payload.action, args: payload.args ?? {} });
+      }
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        headers: jsonHeaders,
+        body: JSON.stringify({ ok: true, id: shared ? shared.nextIntentId - 1 : 0 }),
+      });
+    }
+  );
+  await context.route(
+    (url) => /^\/api\/sessions\/[^/]+\/intents\/claim$/.test(url.pathname),
+    async (route) => {
+      const device = route.request().headers()["x-host-device"] ?? null;
+      if (shared && shared.control.controllerId !== device) {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          headers: jsonHeaders,
+          body: JSON.stringify({ ok: false, reason: "not_controller" }),
+        });
+        return;
+      }
+      const intents = shared ? shared.intents.splice(0) : [];
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         headers: jsonHeaders,
-        body: JSON.stringify({ ok: true, version: versionOf(sessionId) }),
+        body: JSON.stringify({ ok: true, intents }),
       });
     }
   );
@@ -666,6 +765,19 @@ async function installAppDataMocks(context, options = {}) {
           body: JSON.stringify(failure.body),
         });
         return;
+      }
+      if (shared) {
+        const device = route.request().headers()["x-host-device"] ?? null;
+        if (shared.control.controllerId !== device) {
+          await route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            headers: jsonHeaders,
+            body: JSON.stringify({ ok: false, reason: "not_controller", secondsSinceSeen: silentSeconds() }),
+          });
+          return;
+        }
+        shared.control.seenAt = Date.now();
       }
       if (payload?.expectedVersion !== versionOf(sessionId)) {
         await route.fulfill({
@@ -1377,7 +1489,60 @@ async function main() {
         }
       }
 
-      // Before any game is live there is no playlist: Run of Show takes the top right.
+      // A game with its song list shows it in the right column on every screen, above Run of Show,
+      // even before a game is live (the laptop layout hides it off the play screens, as before).
+      const withSongs = (id) => ({
+        ...makeLiveSessionFixture(id),
+        prepData: {
+          game1SongsText: makeSongList("ListA", 26),
+          game2SongsText: makeSongList("ListB", 26),
+          game1Theme: "A",
+          game2Theme: "B",
+          game1ChallengeSong: "",
+          game2ChallengeSong: "",
+          cardCount: 10,
+        },
+      });
+      {
+        const context = await newStaffContext(browser, staffState, { viewport: { width: 1000, height: 760 }, hasTouch: true, isMobile: true });
+        await installAppDataMocks(context, { sessions: [withSongs("flow-live-songs")] });
+        await installSpotifyLiveMocks(context);
+        await context.addInitScript((payload) => {
+          window.localStorage.setItem("music-bingo-live-sessions-v1", JSON.stringify([payload]));
+        }, withSongs("flow-live-songs"));
+        const page = await context.newPage();
+        try {
+          await page.goto(`${BASE_URL}/host/flow-live-songs`, { waitUntil: "domcontentloaded" });
+          await page.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+          await page.locator(".hm-list").waitFor({ state: "visible", timeout: 10_000 });
+          assert.equal(await page.locator("[data-play]").first().getAttribute("data-play"), "no", "no game is live yet");
+          const list = await box(page, ".hm-list");
+          const ros = await box(page, ".hm-ros");
+          const now = await box(page, ".hm-now");
+          assert.ok(list.x > now.x && Math.abs(list.x - ros.x) < 4, "idle two-column: the song list is in the right column");
+          assert.ok(list.y < ros.y, "idle two-column: the song list sits above Run of Show");
+          assert.equal(await page.locator(".hm-list .pl li").count(), 26, "the game's own song list fills it before Spotify answers");
+          assert.equal(await page.locator(".hm-list .pl li.cur").count(), 0, "no song is marked as playing before a game starts");
+        } finally {
+          await context.close();
+        }
+        const laptopContext = await newStaffContext(browser, staffState, { viewport: { width: 1440, height: 900 } });
+        await installAppDataMocks(laptopContext, { sessions: [withSongs("flow-live-songs")] });
+        await installSpotifyLiveMocks(laptopContext);
+        await laptopContext.addInitScript((payload) => {
+          window.localStorage.setItem("music-bingo-live-sessions-v1", JSON.stringify([payload]));
+        }, withSongs("flow-live-songs"));
+        const laptopPage = await laptopContext.newPage();
+        try {
+          await laptopPage.goto(`${BASE_URL}/host/flow-live-songs`, { waitUntil: "domcontentloaded" });
+          await laptopPage.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+          assert.equal(await visible(laptopPage, ".hm-list"), false, "laptop: the song list stays hidden off the play screens, as before");
+        } finally {
+          await laptopContext.close();
+        }
+      }
+
+      // Before any game is live and with no song list at all, Run of Show takes the top right.
       const idle = await openConsole("idle", { viewport: { width: 1000, height: 760 }, hasTouch: true, isMobile: true }, { startGame: false });
       try {
         const now = await box(idle.page, ".hm-now");
@@ -1403,6 +1568,179 @@ async function main() {
         await noOverflow(laptop.page, "laptop");
       } finally {
         await laptop.context.close();
+      }
+    });
+
+    // ------------------------------------------------ the phone remote (Peter, 11 December 2026)
+    const PHONE = { viewport: { width: 820, height: 1100 }, hasTouch: true, isMobile: true };
+    const openRemoteConsole = async (shared, sessionId, options = {}, init = null, setup = null) => {
+      const context = await newStaffContext(browser, staffState, options);
+      await installAppDataMocks(context, { shared });
+      await installSpotifyLiveMocks(context);
+      await context.addInitScript((payload) => {
+        window.localStorage.setItem("music-bingo-live-sessions-v1", JSON.stringify([payload]));
+      }, makeLiveSessionFixture(sessionId));
+      if (init) await context.addInitScript(init.fn, init.arg);
+      if (setup) await setup(context);
+      const page = await context.newPage();
+      await page.goto(`${BASE_URL}/host/${sessionId}`, { waitUntil: "domcontentloaded" });
+      return { context, page };
+    };
+    const waitStep = async (page, label, timeout = 20_000) => {
+      await page.waitForFunction(
+        (wanted) => document.querySelector(".ros-step.live .lbl")?.textContent?.trim() === wanted,
+        label,
+        { timeout }
+      );
+    };
+    const waitUntil = async (check, message, timeoutMs = 20_000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      assert.fail(message);
+    };
+
+    await runFlow(flowResults, "Flow R1: A phone beside a laptop in control is the remote with no button pressed", async () => {
+      const sessionId = "flow-remote-1";
+      const shared = makeSharedAppState({ sessions: [makeLiveSessionFixture(sessionId)] });
+      const laptop = await openRemoteConsole(shared, sessionId);
+      let phone;
+      let second;
+      try {
+        await laptop.page.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+        await laptop.page.getByText("This laptop is running the show. Keep this window visible.").waitFor({ timeout: 10_000 });
+        await waitStep(laptop.page, "Welcome");
+        const laptopDevice = shared.control.controllerId;
+        assert.ok(laptopDevice, "the laptop holds control");
+
+        // The phone is not signed in to Spotify: that must not show on the remote, which leaves Spotify to the laptop.
+        phone = await openRemoteConsole(shared, sessionId, PHONE, null, (context) =>
+          context.route((url) => url.pathname === "/api/spotify/live/status", (route) =>
+            route.fulfill({ status: 401, contentType: "text/plain", body: "Spotify not connected" })
+          )
+        );
+        await phone.page.getByText("This phone is the remote. The laptop runs the show.").waitFor({ timeout: 20_000 });
+        assert.equal(await phone.page.getByText("Spotify Offline").count(), 0, "the remote does not show its own Spotify sign-in state");
+        assert.equal(await phone.page.getByRole("button", { name: /Use this phone/i }).count(), 0, "no button to press");
+        assert.equal(shared.control.controllerId, laptopDevice, "the phone never takes the lock");
+
+        // Next Screen on the phone moves the laptop's run of show.
+        const next = phone.page.getByRole("button", { name: /Next Screen/ });
+        await waitUntilEnabled(next, 15_000);
+        await next.click();
+        await phone.page.getByText("Sent", { exact: true }).waitFor({ timeout: 5_000 });
+        await waitStep(laptop.page, "Running Order");
+        // The phone follows the laptop and shows the result.
+        await waitStep(phone.page, "Running Order");
+
+        // Award points from the phone: add a team, then a preset.
+        await phone.page.getByRole("button", { name: "Award Points" }).click();
+        await phone.page.getByPlaceholder("Team name").fill("Quizzards");
+        await phone.page.getByRole("button", { name: "Add Team" }).click();
+        await phone.page.getByText("Quizzards").first().waitFor({ timeout: 15_000 });
+        await phone.page.getByRole("button", { name: "1 Line" }).first().click();
+        await waitUntil(
+          () => (shared.runtimes.get(sessionId)?.teamScores ?? []).some((t) => t.name === "Quizzards" && t.score === 15),
+          "the laptop should have applied the award (15 points) and saved it"
+        );
+        // The phone shows it after following.
+        await phone.page.waitForFunction(() => /15/.test(document.querySelector(".score-team-list")?.textContent ?? ""), undefined, { timeout: 15_000 });
+        await phone.page.getByRole("button", { name: "Close" }).click();
+
+        // The setup panels stay read only for the remote.
+        await phone.page.getByRole("button", { name: "Show setup" }).click();
+        assert.equal(await phone.page.getByPlaceholder(/Paste Spotify track link/).first().isDisabled(), true, "setup stays read only on the remote");
+        assert.equal(await phone.page.getByRole("button", { name: /Choose speaker|Speaker:/ }).first().isDisabled(), true, "the speaker stays read only");
+
+        // A plain second laptop beside the laptop in control stays read only and never takes the show.
+        second = await openRemoteConsole(shared, sessionId);
+        await second.page.getByText("Another device has control").waitFor({ timeout: 20_000 });
+        assert.equal(await second.page.getByRole("button", { name: /Next Screen/ }).isDisabled(), true, "a second laptop is read only");
+        assert.equal(await second.page.getByText("This phone is the remote").count(), 0);
+        await new Promise((resolve) => setTimeout(resolve, 4_000));
+        assert.equal(shared.control.controllerId, laptopDevice, "a laptop never takes the show from a laptop");
+      } finally {
+        await second?.context.close();
+        await phone?.context.close();
+        await laptop.context.close();
+      }
+    });
+
+    await runFlow(flowResults, "Flow R1b: A phone that chose to run the show itself stays read only beside a laptop in control", async () => {
+      const sessionId = "flow-remote-1b";
+      const shared = makeSharedAppState({ sessions: [makeLiveSessionFixture(sessionId)] });
+      const laptop = await openRemoteConsole(shared, sessionId);
+      let phone;
+      try {
+        await laptop.page.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+        phone = await openRemoteConsole(shared, sessionId, PHONE, {
+          fn: (id) => window.sessionStorage.setItem(`music-bingo-remote-off:${id}`, "1"),
+          arg: sessionId,
+        });
+        await phone.page.getByText("Another device has control").waitFor({ timeout: 20_000 });
+        assert.equal(await phone.page.getByText("This phone is the remote").count(), 0);
+        assert.equal(await phone.page.getByRole("button", { name: /Next Screen/ }).isDisabled(), true, "read only without remote mode");
+        assert.equal(await phone.page.getByRole("button", { name: "Start Game 1" }).isDisabled(), true);
+        assert.equal(await phone.page.getByRole("button", { name: "Award Points" }).isDisabled(), true);
+      } finally {
+        await phone?.context.close();
+        await laptop.context.close();
+      }
+    });
+
+    await runFlow(flowResults, "Flow R2: A laptop opened beside a phone in control takes the show back, and the phone becomes the remote", async () => {
+      const sessionId = "flow-remote-2";
+      const shared = makeSharedAppState({ sessions: [makeLiveSessionFixture(sessionId)] });
+      const phone = await openRemoteConsole(shared, sessionId, PHONE);
+      let laptop;
+      try {
+        await phone.page.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+        await waitUntilEnabled(phone.page.getByRole("button", { name: /Next Screen/ }), 15_000);
+        const phoneDevice = shared.control.controllerId;
+        assert.ok(phoneDevice, "the phone holds control while it is alone");
+        assert.equal(await phone.page.getByText("This phone is the remote").count(), 0);
+
+        laptop = await openRemoteConsole(shared, sessionId);
+        await laptop.page.getByText("This laptop is running the show. Keep this window visible.").waitFor({ timeout: 25_000 });
+        assert.notEqual(shared.control.controllerId, phoneDevice, "the laptop now holds control");
+        await phone.page.getByText("This phone is the remote. The laptop runs the show.").waitFor({ timeout: 25_000 });
+        // Phone buttons now reach the laptop.
+        await phone.page.getByRole("button", { name: /Next Screen/ }).click();
+        await waitStep(laptop.page, "Running Order");
+        assert.ok(shared.intentLog.some((i) => i.action === "handover"), "the laptop asked for the show back through the queue");
+      } finally {
+        await laptop?.context.close();
+        await phone.context.close();
+      }
+    });
+
+    await runFlow(flowResults, "Flow R3: A silent laptop is replaced by the phone, which then runs the show", async () => {
+      const sessionId = "flow-remote-3";
+      // The stand-in reports ten times the real silence, so 30 seconds is 3.
+      const shared = makeSharedAppState({ sessions: [makeLiveSessionFixture(sessionId)], timeScale: 10 });
+      const laptop = await openRemoteConsole(shared, sessionId);
+      let phone;
+      try {
+        await laptop.page.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+        const laptopDevice = shared.control.controllerId;
+        phone = await openRemoteConsole(shared, sessionId, PHONE);
+        await phone.page.getByText("This phone is the remote. The laptop runs the show.").waitFor({ timeout: 20_000 });
+
+        // The laptop vanishes without letting go (a dropped connection).
+        shared.control.dropRelease = true;
+        await laptop.context.close();
+        await phone.page.getByText("The laptop stopped answering, so this phone is running the show.").waitFor({ timeout: 40_000 });
+        assert.notEqual(shared.control.controllerId, laptopDevice, "the phone now holds control");
+        await waitStep(phone.page, "Welcome");
+        const next = phone.page.getByRole("button", { name: /Next Screen/ });
+        await waitUntilEnabled(next, 15_000);
+        await next.click();
+        await waitStep(phone.page, "Running Order");
+      } finally {
+        await phone?.context.close();
+        await laptop.context.close().catch(() => {});
       }
     });
 

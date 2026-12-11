@@ -12,7 +12,16 @@ import { pairTv } from "@/app/tv/actions";
 import { useHostControl } from "@/hooks/useHostControl";
 import { assertSignedIn, SignInRequiredError } from "@/lib/live/signInGuard";
 import { publishLiveMessage } from "@/lib/live/channel";
-import { ensureHostDeviceId } from "@/lib/live/hostDevice";
+import { ensureHostDeviceId, HOST_DEVICE_HEADER } from "@/lib/live/hostDevice";
+import type { RemoteAction, RemoteArgs } from "@/lib/live/remoteActions";
+import {
+  HANDOVER_GRACE_MS,
+  isHolderStale,
+  isRemoteRole,
+  shouldAutoTakeOver,
+  shouldRequestHandover,
+} from "@/lib/live/remoteRole";
+import { parseSongListText } from "@/lib/parser";
 import { TAKEOVER_AFTER_S } from "@/lib/live/hostControl";
 import { NowPlayingPanel } from "@/components/host/NowPlayingPanel";
 import { GameFlowPanel } from "@/components/host/GameFlowPanel";
@@ -210,7 +219,7 @@ export default function HostSessionControllerPage() {
   }, [sessionId]);
   const control = useHostControl(sessionId, deviceId);
   const isController = control.state.status === "held";
-  const { markLost, takeOver } = control;
+  const { markLost, takeOver, release: releaseControl, takeIfReleased } = control;
   const isControllerRef = useRef(false);
   useEffect(() => {
     isControllerRef.current = isController;
@@ -536,11 +545,256 @@ export default function HostSessionControllerPage() {
 
   // A console without control follows the one that has it, every 3 seconds,
   // so it shows the game as it stands and a takeover starts from there.
+  // A phone (coarse pointer) with another console in control is the remote.
+  const [isPhone, setIsPhone] = useState<boolean>(false);
+  const isPhoneRef = useRef(false);
+  useEffect(() => {
+    isPhoneRef.current = isPhone;
+  }, [isPhone]);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(pointer: coarse)");
+    setIsPhone(query.matches);
+    const onChange = (): void => setIsPhone(query.matches);
+    query.addEventListener?.("change", onChange);
+    return () => query.removeEventListener?.("change", onChange);
+  }, []);
+  // "Run the show on this phone instead" turns the remote off for this tab.
+  const [remoteOptOut, setRemoteOptOut] = useState<boolean>(false);
+  const remoteOptOutRef = useRef(false);
+  const optOutKey = `music-bingo-remote-off:${sessionId}`;
+  useEffect(() => {
+    if (!sessionId) return;
+    try {
+      setRemoteOptOut(window.sessionStorage.getItem(optOutKey) === "1");
+    } catch {
+      // Storage blocked: the remote stays on for this page.
+    }
+  }, [sessionId, optOutKey]);
+  useEffect(() => {
+    remoteOptOutRef.current = remoteOptOut;
+  }, [remoteOptOut]);
+  const remoteMode = isRemoteRole({ isPhone, optedOut: remoteOptOut, status: control.state.status });
+  const remoteModeRef = useRef(false);
+  useEffect(() => {
+    remoteModeRef.current = remoteMode;
+  }, [remoteMode]);
+  // The phone's own Spotify status poll and engine stay off while it is the remote.
+  useEffect(() => {
+    // Spotify belongs to the laptop while this phone is the remote: forget any sign-in trouble seen before the role was known.
+    if (!remoteMode) return;
+    spotifyDisconnectedRef.current = false;
+    setSpotifyDisconnected(false);
+  }, [remoteMode]);
+  const remoteHandlersRef = useRef<Partial<Record<RemoteAction, (args: RemoteArgs) => unknown>> | null>(null);
+  const suppressAutoTakeoverUntilRef = useRef(0);
+
+  // The phone remote follows every second, so what it pressed shows at once.
   useEffect(() => {
     if (!sessionId || isController || control.state.status === "checking") return;
-    const id = window.setInterval(() => void adoptServerRuntime(), 3_000);
+    const id = window.setInterval(() => void adoptServerRuntime(), remoteMode ? 1_000 : 3_000);
     return () => window.clearInterval(id);
-  }, [sessionId, isController, control.state.status, adoptServerRuntime]);
+  }, [sessionId, isController, control.state.status, adoptServerRuntime, remoteMode]);
+
+  // ---- The phone remote (Peter, 11 December 2026) ----
+  // The laptop in the cupboard runs the show and holds control; this phone,
+  // finding another console in control, is its remote: each show button is
+  // queued in the database and the console in control carries it out. The
+  // roles are automatic (lib/live/remoteRole.ts). Nothing here changes a
+  // console that holds control, or a laptop beside another laptop.
+  const sendIntentRaw = useCallback(
+    async (action: RemoteAction, args: RemoteArgs): Promise<Response | null> => {
+      if (!sessionId || !deviceId) return null;
+      try {
+        return await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/intents`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", [HOST_DEVICE_HEADER]: deviceId },
+          body: JSON.stringify({ action, args }),
+          cache: "no-store",
+        });
+      } catch {
+        return null;
+      }
+    },
+    [sessionId, deviceId]
+  );
+
+  const sentNoticeTimerRef = useRef<number | null>(null);
+  const recentSendsRef = useRef<Map<string, number>>(new Map());
+  const sendIntent = useCallback(
+    async (action: RemoteAction, args: RemoteArgs): Promise<boolean> => {
+      // The same press twice inside a second is a double tap on a slow link, not two requests.
+      const key = `${action}:${JSON.stringify(args)}`;
+      const now = Date.now();
+      const last = recentSendsRef.current.get(key);
+      const repeatable = action === "extend" || action === "skip_30";
+      if (!repeatable && last !== undefined && now - last < 1_000) return true;
+      recentSendsRef.current.set(key, now);
+      const res = await sendIntentRaw(action, args);
+      if (!res) {
+        setError("Could not reach the server to send that to the laptop.");
+        return false;
+      }
+      if (res.status === 401 || res.status === 403) {
+        try {
+          assertSignedIn(res);
+        } catch (err) {
+          if (err instanceof SignInRequiredError) return false;
+        }
+      }
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(data?.error ?? "Could not send that to the laptop.");
+        return false;
+      }
+      setError("");
+      setNoticeVariant("success");
+      setNotice("Sent");
+      if (sentNoticeTimerRef.current !== null) window.clearTimeout(sentNoticeTimerRef.current);
+      sentNoticeTimerRef.current = window.setTimeout(() => {
+        setNotice((current) => (current === "Sent" ? "" : current));
+      }, 1_500);
+      return true;
+    },
+    [sendIntentRaw]
+  );
+
+
+  // The console in control claims the remote's queue about once a second (one
+  // call in flight, five seconds after a failure) and runs each request in
+  // order through the same handler its own button uses. A refusal that says
+  // control moved stops the loop; the control hook decides what happens next.
+  const handingOverRef = useRef(false);
+  useEffect(() => {
+    if (!sessionId || !deviceId || !isController) return;
+    let stopped = false;
+    let timer: number | undefined;
+    const pause = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+    const handOver = async (): Promise<boolean> => {
+      // Only a phone gives the show back, and not one whose host chose to run it.
+      if (!isPhoneRef.current || remoteOptOutRef.current || handingOverRef.current) return false;
+      handingOverRef.current = true;
+      try {
+        await flushSaves();
+        suppressAutoTakeoverUntilRef.current = Date.now() + HANDOVER_GRACE_MS;
+        return await releaseControl();
+      } finally {
+        handingOverRef.current = false;
+      }
+    };
+
+    const tick = async (): Promise<void> => {
+      let delay = 1_000;
+      try {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/intents/claim`, {
+          method: "POST",
+          headers: { [HOST_DEVICE_HEADER]: deviceId },
+          cache: "no-store",
+        });
+        if (res.status === 409) {
+          stopped = true;
+          return;
+        }
+        if (!res.ok) throw new Error(`The remote queue answered ${res.status}.`);
+        const data = (await res.json()) as { intents?: { id: number; action: RemoteAction; args: RemoteArgs }[] };
+        const intents = data.intents ?? [];
+        for (let i = 0; i < intents.length; i += 1) {
+          const intent = intents[i];
+          if (stopped || !isControllerRef.current) break;
+          try {
+            if (intent.action === "handover") {
+              // Ignored by a laptop (or a phone that chose to run the show): carry on with the rest.
+              if (await handOver()) {
+                // The claim already marked the rest of this batch as done:
+                // queue them again so the laptop, now taking control, runs them.
+                for (const rest of intents.slice(i + 1)) {
+                  if (rest.action !== "handover") await sendIntentRaw(rest.action, rest.args);
+                }
+                break;
+              }
+              continue;
+            }
+            await remoteHandlersRef.current?.[intent.action]?.(intent.args);
+          } catch (err) {
+            console.warn("[remote] a request failed", intent.action, err);
+          }
+          // Let React settle the runtime before the next one reads it (two Nexts in a row move two screens).
+          await pause(80);
+        }
+      } catch (err) {
+        console.warn("[remote] could not read the queue", err);
+        delay = 5_000;
+      }
+      if (!stopped) timer = window.setTimeout(() => void tick(), delay);
+    };
+    timer = window.setTimeout(() => void tick(), 500);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [sessionId, deviceId, isController, flushSaves, releaseControl, sendIntentRaw]);
+
+  // A remote whose laptop has been silent for 30 seconds runs the show itself.
+  const autoTakeoverBusyRef = useRef(false);
+  useEffect(() => {
+    if (!remoteMode || !control.takeoverReady) return;
+    const attempt = (): void => {
+      const now = Date.now();
+      if (!shouldAutoTakeOver({ remote: remoteMode, takeoverReady: control.takeoverReady, now, suppressedUntil: suppressAutoTakeoverUntilRef.current })) {
+        return;
+      }
+      if (autoTakeoverBusyRef.current) return;
+      autoTakeoverBusyRef.current = true;
+      void takeOver()
+        .then((ok) => {
+          if (!ok) return;
+          setNoticeVariant("warning");
+          setNotice("The laptop stopped answering, so this phone is running the show.");
+        })
+        .finally(() => {
+          autoTakeoverBusyRef.current = false;
+        });
+    };
+    // First try after a pause: a laptop that is only reloading lets go and re-takes within a second or two.
+    const id = window.setInterval(attempt, 3_000);
+    return () => window.clearInterval(id);
+  }, [remoteMode, control.takeoverReady, takeOver]);
+
+  // A visible laptop that finds a phone running the show asks for it back
+  // (at most every 10 seconds), then tries to take it as soon as the phone
+  // lets go. A hidden laptop never asks: Chrome throttles hidden windows.
+  const lastHandoverAtRef = useRef<number | null>(null);
+  const laptopStatus = control.state.status;
+  useEffect(() => {
+    if (!sessionId || !deviceId || isPhone || laptopStatus !== "lost") return;
+    const timers: number[] = [];
+    const ask = (): void => {
+      const now = Date.now();
+      if (
+        !shouldRequestHandover({
+          isPhone,
+          status: laptopStatus,
+          visible: document.visibilityState === "visible",
+          now,
+          lastRequestedAt: lastHandoverAtRef.current,
+        })
+      ) {
+        return;
+      }
+      lastHandoverAtRef.current = now;
+      void sendIntentRaw("handover", { kind: "laptop" });
+      for (const ms of [2_000, 4_000, 6_000, 8_000]) timers.push(window.setTimeout(() => void takeIfReleased(), ms));
+    };
+    ask();
+    const id = window.setInterval(ask, 2_000);
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      window.clearInterval(id);
+      timers.forEach((t) => window.clearTimeout(t));
+      document.removeEventListener("visibilitychange", ask);
+    };
+  }, [sessionId, deviceId, isPhone, laptopStatus, sendIntentRaw, takeIfReleased]);
 
   const persistAndBroadcastRuntime = useCallback(
     (next: LiveRuntimeState) => {
@@ -886,6 +1140,8 @@ export default function HostSessionControllerPage() {
 
   const pollStatus = useCallback(async () => {
     if (!session) return;
+    // The phone remote leaves Spotify to the laptop.
+    if (remoteModeRef.current) return;
     // Circuit-breaker: don't keep hammering the token endpoint after a 401.
     if (spotifyDisconnectedRef.current) return;
     pollAbortRef.current?.abort();
@@ -896,9 +1152,12 @@ export default function HostSessionControllerPage() {
         cache: "no-store",
         signal: controller.signal,
       });
+      // Became the remote while the request was out: its answer is not this phone's business.
+      if (remoteModeRef.current) return;
       if (res.status === 401) {
         const bodyText = await res.text().catch(() => "");
         const msg = bodyText.trim() || "Spotify auth expired. Use the Reconnect button below.";
+        if (remoteModeRef.current) return;
         spotifyDisconnectedRef.current = true;
         setSpotifyDisconnected(true);
         pollFailCountRef.current = 0;
@@ -1796,7 +2055,9 @@ export default function HostSessionControllerPage() {
     currentScreenId !== "game1" && currentScreenId !== "game2"
       ? null
       : !isController
-        ? "Auto-advance off: another tab has control"
+        ? remoteMode
+          ? "Auto-advance runs on the laptop"
+          : "Auto-advance off: another tab has control"
         : runtime.mode !== "running"
           ? "Auto-advance off: paused"
           : !runtime.spotifyControlAvailable
@@ -1920,13 +2181,6 @@ export default function HostSessionControllerPage() {
     ? isWelcomeSongPlaying
     : (runtime.currentTrack?.isPlaying ?? false);
 
-  // Playlist current index (0-based)
-  const currentTrackIdx = (() => {
-    if (!runtime.currentTrack?.trackId || playlistTracks.length === 0) return 0;
-    const idx = playlistTracks.findIndex((t) => t.trackId === runtime.currentTrack?.trackId);
-    return idx >= 0 ? idx : 0;
-  })();
-
   // Base reveal config in SECONDS for NowPlayingPanel. The panel applies the
   // +30s extension itself (via `extendedMs`), so pass the UN-extended config
   // here — otherwise the host readout would double-count the extension.
@@ -1964,6 +2218,147 @@ export default function HostSessionControllerPage() {
   // Game 1 / Game 2 theme for PlaylistPanel
   const gameThemeKey = (runtime.activeGameNumber === 2 ? "g2theme" : "g1theme") as ContentKey;
   const gameThemeLabel = getContent(gameThemeKey, { runtime, session, brand: effectiveBrand });
+
+
+  // ---- The phone remote: one dispatcher for every show button ----
+  // The console in control runs the handler; a remote queues it for the
+  // console in control (which runs the very same handler); anything else
+  // does nothing, as a read-only console always has.
+  const runTransport = (action: "previous" | "pause" | "resume" | "next"): void => {
+    if (action === "pause" || action === "resume") {
+      void sendCommand(action, undefined, {
+        modeOnSuccess: action === "pause" ? "paused" : "running",
+      });
+    } else if (action === "next" || action === "previous") {
+      // Skipping by hand on a bingo screen means the game is live,
+      // so clear any stale "paused" at the same time. Without this
+      // a host who paused, then kept the show moving with Next,
+      // never got the auto-advance engine back.
+      const onGameScreen = currentScreenId === "game1" || currentScreenId === "game2";
+      void sendCommand(action, undefined, onGameScreen ? { modeOnSuccess: "running" } : undefined);
+    }
+  };
+  const skipThirtySeconds = async (): Promise<void> => {
+    const progressMs = runtime.currentTrack?.progressMs ?? 0;
+    const durationMs = runtime.currentTrack?.durationMs ?? 0;
+    const requestedPos = progressMs + 30_000;
+    const maxSeekPos = durationMs > 1_000 ? Math.max(0, durationMs - 1_000) : requestedPos;
+    const newPos = Math.max(progressMs, Math.min(requestedPos, maxSeekPos));
+    const skippedMs = Math.max(0, newPos - progressMs);
+    if (skippedMs === 0) return;
+    commitRuntime((prev) => ({
+      ...prev,
+      extensionMs: Math.min(prev.extensionMs + skippedMs, MAX_SONG_EXTENSION_MS),
+      advanceTriggeredForTrackId: null,
+    }));
+    // Awaited by the remote queue, so a second queued skip reads the new position.
+    await sendCommand("seek", { positionMs: newPos });
+  };
+  const resetToLobby = (): boolean => {
+    commitRuntime((prev) => ({
+      ...prev,
+      mode: "idle",
+      screenId: "welcome" as ScreenId,
+      activeGameNumber: null,
+      currentTrack: null,
+      playedTracks: [],
+      revealState: { showAlbum: false, showTitle: false, showArtist: false, shouldAdvance: false },
+      advanceTriggeredForTrackId: null,
+      isChallengeSong: false,
+      challengeType: null,
+      challengeBonusPoints: DEFAULT_CHALLENGE_BONUS_POINTS,
+      teamScores: [],
+      scoreToast: null,
+      winnersRevealCount: 0,
+      isIntroSong: false,
+      introPlayed: false,
+      extensionMs: 0,
+      freePlay: false,
+    }));
+    return true;
+  };
+  const remoteHandlers: Record<Exclude<RemoteAction, "handover">, (args: RemoteArgs) => unknown> = {
+    step_screen: (a) => stepScreen(a.delta === -1 ? -1 : 1),
+    goto_screen: (a) => gotoScreen(a.screenId as ScreenId),
+    transport: (a) => runTransport(a.action as "previous" | "pause" | "resume" | "next"),
+    welcome_intro: () => playWelcomeSong(),
+    pre_show: () => startPreShowMusic(),
+    toggle_free: () => commitRuntime((prev) => ({ ...prev, freePlay: !prev.freePlay })),
+    extend: () =>
+      commitRuntime((prev) => ({
+        ...prev,
+        extensionMs: Math.min(prev.extensionMs + 30_000, MAX_SONG_EXTENSION_MS),
+        advanceTriggeredForTrackId: null,
+      })),
+    skip_30: () => skipThirtySeconds(),
+    restart: () => restartSong(),
+    intro: (a) => playIntroSong(a.game === 2 ? 2 : 1),
+    start_game: (a) => startGame(a.game === 2 ? 2 : 1),
+    break: () => openBreakScreen(),
+    resume_break: () => resumeFromBreak(),
+    resume_game: () => resumeGameFromBreak(),
+    claim: () => openClaimScreen(),
+    back_to_game: () => returnFromClaimScreen(),
+    end_session: () => {
+      showClosingScreen("winner-entry");
+      return true;
+    },
+    reset_lobby: () => resetToLobby(),
+    award: (a) => {
+      const team = runtimeRef.current.teamScores.find((item) => item.id === a.teamId);
+      if (!team) return false;
+      awardTeamPoints(team, Number(a.points), String(a.label));
+      return true;
+    },
+    add_team: (a) => addTeamScore(String(a.name)),
+    remove_team: (a) => removeTeamScore(String(a.teamId)),
+  };
+  // Refreshed every render, so the claim loop always runs the latest closure.
+  remoteHandlersRef.current = remoteHandlers;
+  /** Returns whether the press was taken (the hold buttons need to know). */
+  function act(action: Exclude<RemoteAction, "handover">, args: RemoteArgs = {}): boolean {
+    if (isControllerRef.current) {
+      const result = remoteHandlers[action](args);
+      if (result instanceof Promise) {
+        void result.catch((err: unknown) => console.warn("[console] an action failed", action, err));
+      }
+      return result !== false;
+    }
+    if (remoteModeRef.current) {
+      void sendIntent(action, args);
+      return true;
+    }
+    return false;
+  }
+
+  // Songs for the list in the right column: Spotify's own list for the
+  // active game, else the game's own song list from the session (so the list
+  // is never blank, even on a phone whose Spotify fetch fails or has not run).
+  const listGameNumber = runtime.activeGameNumber ?? 1;
+  const fallbackSongText =
+    listGameNumber === 2 ? session?.prepData?.game2SongsText : session?.prepData?.game1SongsText;
+  const listTracks: { title: string; artist: string }[] =
+    playlistTracks.length > 0
+      ? playlistTracks.map((t) => ({ title: t.title, artist: t.artist }))
+      : fallbackSongText
+        ? parseSongListText(fallbackSongText).songs.map((song) => ({ title: song.title, artist: song.artist }))
+        : [];
+  const listCurrentIdx = (() => {
+    const current = runtime.currentTrack;
+    if (playlistTracks.length > 0) {
+      if (!current?.trackId) return isOnPlayScreen ? 0 : -1;
+      const idx = playlistTracks.findIndex((t) => t.trackId === current.trackId);
+      return idx >= 0 ? idx : isOnPlayScreen ? 0 : -1;
+    }
+    if (!current?.title) return -1;
+    const norm = (v: string): string => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const title = norm(current.title);
+    if (!title) return -1;
+    return listTracks.findIndex((t) => {
+      const candidate = norm(t.title);
+      return candidate === title || (candidate.length > 3 && (title.startsWith(candidate) || candidate.startsWith(title)));
+    });
+  })();
 
   return (
     <EditContext.Provider value={editValue}>
@@ -2017,8 +2412,8 @@ export default function HostSessionControllerPage() {
                 type="button"
                 className={buttonClass({ variant: "outline", size: "sm" })}
                 onClick={() => setAwardModalOpen(true)}
-                disabled={!isController}
-                title={!isController ? "Take control before awarding points." : undefined}
+                disabled={!isController && !remoteMode}
+                title={!isController && !remoteMode ? "Take control before awarding points." : undefined}
               >
                 Award Points
               </button>
@@ -2039,7 +2434,48 @@ export default function HostSessionControllerPage() {
 
           {/* ---- System-state banners (the kit Banner) ---- */}
           <div className="mx-auto flex max-w-[1560px] flex-col gap-3 px-4 pt-4 sm:px-6">
-            {control.state.status === "lost" && (
+            {isController && !isPhone && (
+              <Banner tone="info">This laptop is running the show. Keep this window visible.</Banner>
+            )}
+            {remoteMode && (
+              <Banner
+                tone={isHolderStale(control.state.holderSilentFor) ? "warning" : "info"}
+                title={isHolderStale(control.state.holderSilentFor) ? "The laptop is not answering." : undefined}
+                action={
+                  <button
+                    type="button"
+                    className={buttonClass({ variant: "outline", size: "sm" })}
+                    disabled={!control.takeoverReady}
+                    onClick={() => {
+                      // Run the show here instead: remote off for this tab, then the usual takeover.
+                      void takeOver().then((ok) => {
+                        if (!ok) {
+                          setError("Could not take over. The laptop is still running this game.");
+                          return;
+                        }
+                        try {
+                          window.sessionStorage.setItem(optOutKey, "1");
+                        } catch {
+                          // Storage blocked: the opt-out lasts until this page reloads.
+                        }
+                        setRemoteOptOut(true);
+                        setNoticeVariant("success");
+                        setNotice("This device now has control of the game.");
+                      });
+                    }}
+                  >
+                    {control.takeoverReady
+                      ? "Run the show on this phone instead"
+                      : `Run the show here in ${control.takeoverIn ?? TAKEOVER_AFTER_S}s`}
+                  </button>
+                }
+              >
+                {isHolderStale(control.state.holderSilentFor)
+                  ? "This phone is the remote, and the laptop has not been heard from for a while. It takes over by itself after 30 seconds."
+                  : "This phone is the remote. The laptop runs the show."}
+              </Banner>
+            )}
+            {control.state.status === "lost" && !remoteMode && (
               <Banner
                 tone="warning"
                 title="Another device has control"
@@ -2163,8 +2599,8 @@ export default function HostSessionControllerPage() {
           {/* ---- Main 2-col layout ----
               Read only without control (spec M-9): every control in the
               columns is disabled until this device takes over. */}
-          <div className="host-main host-main--console" data-play={isOnPlayScreen ? "yes" : "no"}>
-          <fieldset disabled={!isController} className="contents">
+          <div className="host-main host-main--console" data-play={isOnPlayScreen ? "yes" : "no"} data-list={listTracks.length > 0 ? "yes" : "no"}>
+          <fieldset disabled={!isController && !remoteMode} className="contents">
 
             {/* LEFT — TV preview + run of show */}
             <div className="host-col">
@@ -2220,7 +2656,7 @@ export default function HostSessionControllerPage() {
                         key={step.id}
                         type="button"
                         className={`ros-step${isCurrent ? " live" : isDone ? " done" : ""}`}
-                        onClick={() => gotoScreen(step.id)}
+                        onClick={() => act("goto_screen", { screenId: step.id })}
                       >
                         <span className="idx">{String(i + 1).padStart(2, "0")}</span>
                         <span>
@@ -2251,59 +2687,21 @@ export default function HostSessionControllerPage() {
                 freePlay={runtime.freePlay}
                 autoAdvanceOff={autoAdvanceOff}
                 extendedMs={runtime.extensionMs}
-                onTransport={(action) => {
-                  if (action === "pause" || action === "resume") {
-                    void sendCommand(action, undefined, {
-                      modeOnSuccess: action === "pause" ? "paused" : "running",
-                    });
-                  } else if (action === "next" || action === "previous") {
-                    // Skipping by hand on a bingo screen means the game is live,
-                    // so clear any stale "paused" at the same time. Without this
-                    // a host who paused, then kept the show moving with Next,
-                    // never got the auto-advance engine back.
-                    const onGameScreen =
-                      currentScreenId === "game1" || currentScreenId === "game2";
-                    void sendCommand(
-                      action,
-                      undefined,
-                      onGameScreen ? { modeOnSuccess: "running" } : undefined
-                    );
-                  }
-                }}
+                onTransport={(action) => void act("transport", { action })}
                 welcomeIntroActive={isWelcomeScreen}
                 welcomeIntroDisabled={welcomeSongPlayDisabled}
-                onWelcomeIntro={() => void playWelcomeSong()}
-                onPreShow={() => void startPreShowMusic()}
+                onWelcomeIntro={() => void act("welcome_intro")}
+                onPreShow={() => void act("pre_show")}
                 preShowDisabled={spotifyDisconnected || !sessionBreakPlaylist(session)}
                 preShowDisabledReason={
                   spotifyDisconnected
                     ? "Reconnect Spotify first."
                     : "Add a break playlist to this game in Event Setup to use pre-show music."
                 }
-                onFree={() => commitRuntime((prev) => ({ ...prev, freePlay: !prev.freePlay }))}
-                onExtend={() =>
-                  commitRuntime((prev) => ({
-                    ...prev,
-                    extensionMs: Math.min(prev.extensionMs + 30_000, MAX_SONG_EXTENSION_MS),
-                    advanceTriggeredForTrackId: null,
-                  }))
-                }
-                onSkip={() => {
-                  const progressMs = runtime.currentTrack?.progressMs ?? 0;
-                  const durationMs = runtime.currentTrack?.durationMs ?? 0;
-                  const requestedPos = progressMs + 30_000;
-                  const maxSeekPos = durationMs > 1_000 ? Math.max(0, durationMs - 1_000) : requestedPos;
-                  const newPos = Math.max(progressMs, Math.min(requestedPos, maxSeekPos));
-                  const skippedMs = Math.max(0, newPos - progressMs);
-                  if (skippedMs === 0) return;
-                  commitRuntime((prev) => ({
-                    ...prev,
-                    extensionMs: Math.min(prev.extensionMs + skippedMs, MAX_SONG_EXTENSION_MS),
-                    advanceTriggeredForTrackId: null,
-                  }));
-                  void sendCommand("seek", { positionMs: newPos });
-                }}
-                onRestart={restartSong}
+                onFree={() => void act("toggle_free")}
+                onExtend={() => void act("extend")}
+                onSkip={() => void act("skip_30")}
+                onRestart={() => void act("restart")}
               />
               </div>
 
@@ -2312,56 +2710,31 @@ export default function HostSessionControllerPage() {
               <GameFlowPanel
                 mode={runtime.mode}
                 activeGame={runtime.activeGameNumber}
-                onIntro={(n) => void playIntroSong(n)}
+                onIntro={(n) => void act("intro", { game: n })}
                 warmups={{
                   1: SHOW_SCREENS.some((s) => s.id === "dance"),
                   2: SHOW_SCREENS.some((s) => s.id === "sing"),
                 }}
-                onStart={(n) => void startGame(n)}
-                onBreak={openBreakScreen}
-                onResume={resumeFromBreak}
+                onStart={(n) => void act("start_game", { game: n })}
+                onBreak={() => void act("break")}
+                onResume={() => void act("resume_break")}
                 resumeGameNumber={breakResumeGameNumber()}
-                onResumeGame={() => void resumeGameFromBreak()}
-                onClaim={openClaimScreen}
-                onBackToGame={returnFromClaimScreen}
+                onResumeGame={() => void act("resume_game")}
+                onClaim={() => void act("claim")}
+                onBackToGame={() => void act("back_to_game")}
                 claimAvailable={claimAvailable}
                 claimCount={runtime.playedTracks?.length ?? 0}
                 claimActive={runtime.screenId === "claim"}
-                onEnd={() => {
-                  // Refused without control, so the hold never shows done.
-                  if (!isControllerRef.current) return false;
-                  showClosingScreen("winner-entry");
-                  return true;
-                }}
-                onReset={() => {
-                  if (!isControllerRef.current) return false;
-                  commitRuntime((prev) => ({
-                    ...prev,
-                    mode: "idle",
-                    screenId: "welcome" as ScreenId,
-                    activeGameNumber: null,
-                    currentTrack: null,
-                    playedTracks: [],
-                    revealState: { showAlbum: false, showTitle: false, showArtist: false, shouldAdvance: false },
-                    advanceTriggeredForTrackId: null,
-                    isChallengeSong: false,
-                    challengeType: null,
-                    challengeBonusPoints: DEFAULT_CHALLENGE_BONUS_POINTS,
-                    teamScores: [],
-                    scoreToast: null,
-                    winnersRevealCount: 0,
-                    isIntroSong: false,
-                    introPlayed: false,
-                    extensionMs: 0,
-                    freePlay: false,
-                  }));
-                  return true;
-                }}
+                // Refused without control (or the remote), so the hold never shows done.
+                onEnd={() => act("end_session")}
+                onReset={() => act("reset_lobby")}
               />
               </div>
 
               {/* Setup group: folded away on phone and tablet until opened */}
               <div className="hm-setup">
+              {/* Setup stays read only for the phone remote: only the show buttons are sent to the laptop. */}
+              <fieldset disabled={!isController} className="contents">
               {/* Content panel */}
               <ContentPanel
                 get={editValue.get}
@@ -2411,14 +2784,17 @@ export default function HostSessionControllerPage() {
                   void saveSongTiming(inputs);
                 }}
               />
+              </fieldset>
               </div>
 
-              {/* Playlist panel — only on play screens */}
-              {isOnPlayScreen && (
+              {/* Playlist panel: the songs played and to come. Always in the right
+                  column of the split layout; off the play screens the laptop
+                  layout hides it with CSS (data-play="no"). */}
+              {listTracks.length > 0 && (
                 <div className="hm-list">
                 <PlaylistPanel
-                  playlist={playlistTracks.map((t) => ({ title: t.title, artist: t.artist }))}
-                  currentIdx={currentTrackIdx}
+                  playlist={listTracks}
+                  currentIdx={listCurrentIdx}
                   activeGame={runtime.activeGameNumber}
                   theme={gameThemeLabel}
                 />
@@ -2490,8 +2866,8 @@ export default function HostSessionControllerPage() {
               <button
                 type="button"
                 className={buttonClass({ variant: "outline", size: "lg", className: "flex-1" })}
-                onClick={() => stepScreen(-1)}
-                disabled={!isController || SHOW_SCREENS.findIndex((s) => s.id === currentScreenId) === 0}
+                onClick={() => void act("step_screen", { delta: -1 })}
+                disabled={(!isController && !remoteMode) || SHOW_SCREENS.findIndex((s) => s.id === currentScreenId) === 0}
               >
                 {currentScreenId === "winners" && winnersVisibleCount > 0
                   ? "‹ Hide Last Reveal"
@@ -2521,8 +2897,8 @@ export default function HostSessionControllerPage() {
               <button
                 type="button"
                 className={buttonClass({ variant: "primary", size: "lg", className: "flex-1" })}
-                onClick={() => stepScreen(1)}
-                disabled={!isController || isAtLastScreen || nextScreenBlocked}
+                onClick={() => void act("step_screen", { delta: 1 })}
+                disabled={(!isController && !remoteMode) || isAtLastScreen || nextScreenBlocked}
                 title={nextScreenBlocked ? nextScreenBlockedTitle : undefined}
               >
                 {nextScreenBlocked
@@ -2547,9 +2923,9 @@ export default function HostSessionControllerPage() {
             presets={AWARD_PRESETS}
             defaultBonusPoints={activeGame ? getChallengeBonusPoints(activeGame) : undefined}
             onClose={() => setAwardModalOpen(false)}
-            onAddTeam={addTeamScore}
-            onRemoveTeam={removeTeamScore}
-            onAward={awardTeamPoints}
+            onAddTeam={(name) => void act("add_team", { name })}
+            onRemoveTeam={(teamId) => void act("remove_team", { teamId })}
+            onAward={(team, points, label) => void act("award", { teamId: team.id, points, label })}
           />
         </div>
     </EditContext.Provider>
