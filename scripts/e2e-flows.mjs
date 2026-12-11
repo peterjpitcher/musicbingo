@@ -1652,6 +1652,19 @@ async function main() {
         );
         // The phone shows it after following.
         await phone.page.waitForFunction(() => /15/.test(document.querySelector(".score-team-list")?.textContent ?? ""), undefined, { timeout: 15_000 });
+        // The phone says the press landed, without a pop-up.
+        await phone.page.getByText("Awarded 1 Line +15 to Quizzards.").waitFor({ timeout: 5_000 });
+        // The same award again within two minutes asks first; declining sends nothing.
+        const awardsBefore = shared.intentLog.filter((i) => i.action === "award").length;
+        let asked = "";
+        phone.page.once("dialog", (dialog) => {
+          asked = dialog.message();
+          void dialog.dismiss();
+        });
+        await phone.page.getByRole("button", { name: "1 Line" }).first().click();
+        await phone.page.getByText("Not awarded again: 1 Line to Quizzards.").waitFor({ timeout: 5_000 });
+        assert.match(asked, /already got 1 Line/, "the repeat asks before awarding");
+        assert.equal(shared.intentLog.filter((i) => i.action === "award").length, awardsBefore, "a declined repeat sends nothing");
         await phone.page.getByRole("button", { name: "Close" }).click();
 
         // The setup panels stay read only for the remote.
@@ -1718,6 +1731,56 @@ async function main() {
       } finally {
         await laptop?.context.close();
         await phone.context.close();
+      }
+    });
+
+    await runFlow(flowResults, "Flow R4: A phone reloaded while the laptop is quiet never saves a blank game over the live one", async () => {
+      const sessionId = "flow-remote-4";
+      const shared = makeSharedAppState({ sessions: [makeLiveSessionFixture(sessionId)], timeScale: 10 });
+      const laptop = await openRemoteConsole(shared, sessionId);
+      let phone;
+      try {
+        await laptop.page.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+        await laptop.page.getByRole("button", { name: "Award Points" }).click();
+        await laptop.page.getByPlaceholder("Team name").fill("Five Shaggers");
+        await laptop.page.getByRole("button", { name: "Add Team" }).click();
+        await laptop.page.getByRole("button", { name: "KaraFun 1st" }).first().click();
+        await waitUntil(
+          () => (shared.runtimes.get(sessionId)?.teamScores ?? []).some((t) => t.name === "Five Shaggers" && t.score === 30),
+          "the laptop saved the team and its points"
+        );
+        const laptopDevice = shared.control.controllerId;
+
+        // The laptop goes quiet without letting go. The phone reloads, and
+        // its first read of the game fails (the reset of 11 December 2026).
+        shared.control.dropRelease = true;
+        await laptop.context.close();
+        const phoneSaves = [];
+        phone = await openRemoteConsole(shared, sessionId, PHONE, null, async (context) => {
+          let failed = false;
+          await context.route((url) => /^\/api\/sessions\/[^/]+\/runtime$/.test(url.pathname), (route) => {
+            if (failed) return route.fallback();
+            failed = true;
+            return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Down" }) });
+          });
+          context.on("request", (request) => {
+            if (/\/commands$/.test(new URL(request.url()).pathname)) phoneSaves.push(request.postDataJSON()?.runtime);
+          });
+        });
+        await waitUntil(() => shared.control.controllerId && shared.control.controllerId !== laptopDevice, "the phone takes over from the quiet laptop", 30_000);
+        // Long enough for the 5-second save retry to have run.
+        await new Promise((resolve) => setTimeout(resolve, 7_000));
+        for (const runtime of phoneSaves) {
+          assert.ok(
+            (runtime?.teamScores ?? []).some((t) => t.name === "Five Shaggers" && t.score === 30),
+            "every save from the phone keeps the team and its points"
+          );
+        }
+        const teams = shared.runtimes.get(sessionId)?.teamScores ?? [];
+        assert.ok(teams.some((t) => t.name === "Five Shaggers" && t.score === 30), "the team and its points survive");
+      } finally {
+        await phone?.context.close();
+        await laptop.context.close().catch(() => {});
       }
     });
 

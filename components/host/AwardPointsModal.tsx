@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { isRepeatAward, noteAward, type AwardHistory } from "@/lib/live/awardGuard";
 import type { LiveTeamScore } from "@/lib/live/types";
 import { buttonClass } from "@anchor-nights/kit/ui";
 
@@ -18,7 +19,8 @@ type AwardPointsModalProps = {
   onClose: () => void;
   onAddTeam: (name: string) => void;
   onRemoveTeam: (teamId: string) => void;
-  onAward: (team: LiveTeamScore, points: number, label: string) => void;
+  /** Returns false when the award was not taken (no control). */
+  onAward: (team: LiveTeamScore, points: number, label: string) => boolean | void;
 };
 
 export function AwardPointsModal({
@@ -33,12 +35,32 @@ export function AwardPointsModal({
 }: AwardPointsModalProps): React.JSX.Element | null {
   const [teamName, setTeamName] = useState("");
   const [bonusInputsByTeam, setBonusInputsByTeam] = useState<Record<string, string>>({});
+  // What the last press did, so the host sees it landed without looking at the TV.
+  const [lastAward, setLastAward] = useState<string>("");
+  const historyRef = useRef<AwardHistory>({});
   const sortedTeams = useMemo(
     () => [...teams].sort((a, b) => a.name.localeCompare(b.name)),
     [teams]
   );
 
   if (!open) return null;
+
+  function award(team: LiveTeamScore, points: number, label: string): void {
+    const now = Date.now();
+    if (
+      isRepeatAward(historyRef.current, team.id, label, now) &&
+      !window.confirm(`${team.name} already got ${label} in the last two minutes. Award it again?`)
+    ) {
+      setLastAward(`Not awarded again: ${label} to ${team.name}.`);
+      return;
+    }
+    if (onAward(team, points, label) === false) {
+      setLastAward("Not awarded: this console is not in control.");
+      return;
+    }
+    historyRef.current = noteAward(historyRef.current, team.id, label, now);
+    setLastAward(`Awarded ${label} +${points} to ${team.name}.`);
+  }
 
   function submitTeam(): void {
     const name = teamName.trim();
@@ -59,6 +81,10 @@ export function AwardPointsModal({
             Close
           </button>
         </div>
+
+        <p className="score-last-award" role="status" aria-live="polite">
+          {lastAward}
+        </p>
 
         <div className="score-add-row">
           <input
@@ -89,7 +115,7 @@ export function AwardPointsModal({
                 onBonusInput={(value) =>
                   setBonusInputsByTeam((prev) => ({ ...prev, [team.id]: value }))
                 }
-                onAward={onAward}
+                onAward={award}
                 onRemoveTeam={onRemoveTeam}
               />
             ))}

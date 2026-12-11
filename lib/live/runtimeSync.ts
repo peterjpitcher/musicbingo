@@ -104,6 +104,20 @@ export async function pushRuntimeState(
           screenId: runtime.screenId ?? null,
           trackId: runtime.currentTrack?.trackId ?? null,
           updatedAtMs: runtime.updatedAtMs,
+          // Every team's total and the latest award ride on every save, so a
+          // night's scoring can be checked afterwards from session_events
+          // (Peter, 11 December 2026). Totals, never shown on the TV.
+          scores: runtime.teamScores.map((team) => ({ id: team.id, name: team.name, score: team.score })),
+          lastAward: runtime.scoreToast
+            ? {
+                id: runtime.scoreToast.id,
+                teamId: runtime.scoreToast.teamId,
+                teamName: runtime.scoreToast.teamName,
+                points: runtime.scoreToast.points,
+                label: runtime.scoreToast.label,
+                atMs: runtime.scoreToast.createdAtMs,
+              }
+            : null,
         },
         runtime,
         expectedVersion: options.expectedVersion,
