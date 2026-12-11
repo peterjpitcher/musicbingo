@@ -1,4 +1,5 @@
 import { MAX_SONG_START_MS } from "@/lib/parser";
+import { isPrintStyleChoice } from "@/lib/printStyle";
 import {
   DEFAULT_CHALLENGE_BONUS_POINTS,
   DEFAULT_REVEAL_CONFIG,
@@ -188,5 +189,6 @@ function validatePrepData(input: unknown): PrepData | null {
     } : {}),
     ...(asString(input.game1IntroSong) ? { game1IntroSong: asString(input.game1IntroSong)! } : {}),
     ...(asString(input.game2IntroSong) ? { game2IntroSong: asString(input.game2IntroSong)! } : {}),
+    ...(isPrintStyleChoice(input.printStyle) ? { printStyle: input.printStyle } : {}),
   };
 }

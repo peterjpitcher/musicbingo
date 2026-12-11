@@ -152,6 +152,8 @@ export type PrepData = {
   /** Intro songs (artist|||title format). */
   game1IntroSong?: string;
   game2IntroSong?: string;
+  /** Print style choice for the event pack (a PrintStyleChoice); absent on older games. */
+  printStyle?: string;
 };
 
 export type LiveSessionV1 = {

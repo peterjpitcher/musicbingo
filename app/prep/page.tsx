@@ -9,6 +9,7 @@ import { useSearchParams } from "next/navigation";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { promotionNotice } from "@/lib/eventFeed/promotionStatus";
 import { formatEventDateDisplay } from "@/lib/eventDate";
+import { isPrintStyleChoice, type PrintStyleChoice } from "@/lib/printStyle";
 import { DEFAULT_GAME_THEME, makeSongSelectionValue } from "@/lib/gameInput";
 import { assertSignedIn } from "@/lib/live/signInGuard";
 import { exportLiveSessionJson, getLiveSession, upsertLiveSession } from "@/lib/live/sessionApi";
@@ -236,6 +237,7 @@ function PrepPageInner() {
   const [liveSessionName, setLiveSessionName] = useState<string>("");
   const [liveSessionNameDirty, setLiveSessionNameDirty] = useState<boolean>(false);
   const [breakPlaylistId, setBreakPlaylistId] = useState<string>(DEFAULT_BREAK_PLAYLIST_URL);
+  const [printStyle, setPrintStyle] = useState<PrintStyleChoice>("auto");
   const [selectedBrandId, setSelectedBrandId] = useState<string | null>(null);
 
   // Step 1 fields
@@ -338,6 +340,7 @@ function PrepPageInner() {
         titleRevealSecondsInput,
         artistRevealSecondsInput,
         breakPlaylistId,
+        printStyle,
         selectedBrandId,
         game1Theme,
         game1SongsText,
@@ -370,6 +373,7 @@ function PrepPageInner() {
       game2IntroUrl,
       game2SongsText,
       game2Theme,
+      printStyle,
       selectedBrandId,
       songPlaySecondsInput,
       titleRevealSecondsInput,
@@ -391,6 +395,7 @@ function PrepPageInner() {
       liveSessionName,
       liveSessionNameDirty,
       breakPlaylistId,
+      printStyle,
       selectedBrandId,
       game1Theme,
       game1SongsText,
@@ -429,6 +434,7 @@ function PrepPageInner() {
       liveSessionNameDirty,
       playlistResults,
       playlistSignature,
+      printStyle,
       resolvedMissing,
       selectedBrandId,
       songPlaySecondsInput,
@@ -480,6 +486,7 @@ function PrepPageInner() {
     setLiveSessionName("");
     setLiveSessionNameDirty(false);
     setBreakPlaylistId(DEFAULT_BREAK_PLAYLIST_URL);
+    setPrintStyle("auto");
     setSelectedBrandId(null);
     setGame1Theme(DEFAULT_GAME_THEME);
     setGame1SongsText("");
@@ -519,6 +526,7 @@ function PrepPageInner() {
     setLiveSessionName(draft.liveSessionName);
     setLiveSessionNameDirty(draft.liveSessionNameDirty);
     setBreakPlaylistId(resolveBreakPlaylist(draft.breakPlaylistId));
+    setPrintStyle(isPrintStyleChoice(draft.printStyle) ? draft.printStyle : "auto");
     setSelectedBrandId(draft.selectedBrandId);
     setGame1Theme(draft.game1Theme || DEFAULT_GAME_THEME);
     setGame1SongsText(draft.game1SongsText);
@@ -600,6 +608,7 @@ function PrepPageInner() {
           setLiveSessionNameDirty(true);
         }
         setBreakPlaylistId(resolveBreakPlaylist(loaded.breakPlaylistId));
+        setPrintStyle(isPrintStyleChoice(pd.printStyle) ? pd.printStyle : "auto");
         if (loaded.brandId != null) setSelectedBrandId(loaded.brandId);
 
         // Hydrate step-1 fields
@@ -824,6 +833,7 @@ function PrepPageInner() {
     const effectiveGame2IntroSongs = overrides?.game2IntroSongs ?? game2IntroSongs;
     const form = new FormData();
     form.set("event_date", eventDate);
+    form.set("print_style", printStyle);
     form.set("song_play_seconds", songPlaySecondsInput);
     form.set("game1_theme", game1Theme);
     form.set("game2_theme", game2Theme);
@@ -954,6 +964,7 @@ function PrepPageInner() {
         game2ChallengeSongs: game2ChallengeSongs.filter((c) => c.value).map((c) => c.value),
         game1ChallengeBonusPoints: parseChallengeBonusInput(game1ChallengeBonusPointsInput),
         game2ChallengeBonusPoints: parseChallengeBonusInput(game2ChallengeBonusPointsInput),
+        printStyle,
       },
       brandId: selectedBrandId ?? undefined,
     };
@@ -1482,6 +1493,8 @@ function PrepPageInner() {
             }}
             breakPlaylistId={breakPlaylistId}
             onBreakPlaylistId={setBreakPlaylistId}
+            printStyle={printStyle}
+            onPrintStyle={setPrintStyle}
             selectedBrandId={selectedBrandId}
             onSelectedBrandId={setSelectedBrandId}
             onNext={() => goToStep(1)}
