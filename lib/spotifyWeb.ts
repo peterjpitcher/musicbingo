@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 
 import { spotifyRedirectUri } from "@/lib/siteUrl";
+import { safeReturnPath, withSpotifyOutcome } from "@/lib/spotifyReturnPath";
 
 export const SPOTIFY_OAUTH_SCOPES = [
   "playlist-modify-private",
@@ -230,6 +231,15 @@ export async function getOrRefreshAccessToken(params: {
 // OAuth popup HTML helper (shared between authorize and callback routes)
 // ---------------------------------------------------------------------------
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /**
  * Renders the small HTML page shown inside the Spotify OAuth popup window.
  * Posts a `spotify-auth` message back to the opener and optionally self-closes.
@@ -238,19 +248,29 @@ export function makeSpotifyPopupHtml(params: {
   ok: boolean;
   error?: string;
   closeWindow?: boolean;
+  /** Page to return to in full-page mode only (never set for a popup). Re-validated here. */
+  returnTo?: string | null;
 }): string {
   const message = { type: "spotify-auth", ok: params.ok, error: params.error ?? null };
   const safeJson = JSON.stringify(message).replace(/</g, "\\u003c");
   const rawText =
     params.error ??
-    (params.ok ? "Connected to Spotify. You can close this window." : "Spotify auth failed.");
-  const safeText = rawText
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+    (params.ok ? "Spotify is connected. Close this tab and go back to Music Bingo." : "Spotify auth failed.");
+  const safeText = escapeHtml(rawText);
   const closeScript = params.closeWindow ? "\n        try { window.close(); } catch (e) {}" : "";
+  const returnTo = safeReturnPath(params.returnTo);
+  const safeReturnAttr = returnTo ? escapeHtml(returnTo) : null;
+  // Full-page mode only (the same tab navigated here): send it back. A popup
+  // never gets a returnTo, so it never redirects itself.
+  const redirectScript = returnTo
+    ? `
+        try {
+          window.location.replace(${JSON.stringify(withSpotifyOutcome(returnTo, params.ok ? "connected" : "error")).replace(/</g, "\\u003c")});
+        } catch (e) {}`
+    : "";
+  const backLink = safeReturnAttr
+    ? `\n    <p><a href="${safeReturnAttr}">Back to Music Bingo</a></p>`
+    : "";
 
   return `<!doctype html>
 <html lang="en">
@@ -267,9 +287,9 @@ export function makeSpotifyPopupHtml(params: {
           if (window.opener && window.location && window.location.origin) {
             window.opener.postMessage(${safeJson}, window.location.origin);
           }
-        } catch (e) {}${closeScript}
+        } catch (e) {}${redirectScript}${closeScript}
       })();
-    </script>
+    </script>${backLink}
   </body>
 </html>`;
 }

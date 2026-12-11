@@ -9,6 +9,7 @@ import {
   makeSpotifyOAuthState,
 } from "@/lib/spotifyWeb";
 import { spotifyAddressMismatch } from "@/lib/siteUrl";
+import { SPOTIFY_RETURN_COOKIE, safeReturnPath } from "@/lib/spotifyReturnPath";
 
 export const runtime = "nodejs";
 
@@ -51,6 +52,24 @@ export async function GET(request: NextRequest) {
       path: "/",
       maxAge: 10 * 60,
     });
+    // Full-page sign-in (iPhone, blocked popups): remember where to come back to.
+    // Only page mode (this same tab navigates away) may come back; a popup
+    // never redirects itself, so it gets no return cookie (and a stale one is cleared).
+    const query = new URL(request.url).searchParams;
+    const returnTo = query.get("mode") === "page" ? safeReturnPath(query.get("return")) : null;
+    if (!returnTo) {
+      res.cookies.set({ name: SPOTIFY_RETURN_COOKIE, value: "", httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: 0 });
+    } else {
+      res.cookies.set({
+        name: SPOTIFY_RETURN_COOKIE,
+        value: returnTo,
+        httpOnly: true,
+        sameSite: "lax",
+        secure,
+        path: "/",
+        maxAge: 10 * 60,
+      });
+    }
     return res;
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to start Spotify auth.";

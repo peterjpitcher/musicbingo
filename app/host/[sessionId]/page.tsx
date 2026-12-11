@@ -1,5 +1,6 @@
 "use client";
 
+import { spotifyAuthorizeUrl, takeSpotifyOutcome } from "@/lib/spotifyReturnPath";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -200,7 +201,7 @@ export default function HostSessionControllerPage() {
     [params?.sessionId]
   );
 
-  useWakeLock();
+  const wakeLock = useWakeLock();
 
   // This tab's console id for the server-held control lock (spec M-9).
   const [deviceId, setDeviceId] = useState<string | null>(null);
@@ -1099,6 +1100,44 @@ export default function HostSessionControllerPage() {
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [pollStatus]);
 
+  // Spotify is connected again: reset the circuit-breaker, clear its warning,
+  // say so, and resume polling.
+  const markSpotifyConnected = useCallback(() => {
+    spotifyDisconnectedRef.current = false;
+    setSpotifyDisconnected(false);
+    commitRuntime((prev) => ({ ...prev, warningMessage: null }));
+    setNoticeVariant("success");
+    setNotice("Spotify connected.");
+    void pollStatus();
+  }, [commitRuntime, pollStatus]);
+
+  // On iPhone the sign-in tab may lose its link to this one, so this tab never
+  // hears that sign-in finished. When it is seen again while marked
+  // disconnected, ask the server once; if Spotify answers, recover by itself.
+  // A 401 leaves the disconnected state exactly as it was.
+  useEffect(() => {
+    let checking = false;
+    const recheck = () => {
+      if (!spotifyDisconnectedRef.current || checking) return;
+      if (document.visibilityState === "hidden") return;
+      checking = true;
+      fetch("/api/spotify/live/status", { cache: "no-store" })
+        .then((res) => {
+          if (res.ok && spotifyDisconnectedRef.current) markSpotifyConnected();
+        })
+        .catch(() => {})
+        .finally(() => {
+          checking = false;
+        });
+    };
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("focus", recheck);
+    return () => {
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("focus", recheck);
+    };
+  }, [markSpotifyConnected]);
+
   const sendCommand = useCallback(
     async (
       action: "play_game" | "play_track" | "pause" | "resume" | "next" | "previous" | "seek" | "play_break" | "resume_from_track",
@@ -1590,7 +1629,8 @@ export default function HostSessionControllerPage() {
     try {
       const popup = window.open("/api/spotify/authorize", "spotify_auth", "popup,width=520,height=720");
       if (!popup) {
-        setError("Popup blocked. Allow popups for this site and try again.");
+        // Popup blocked (common on iPhone): sign in on this page and come back.
+        window.location.assign(spotifyAuthorizeUrl(window.location));
         return;
       }
       await new Promise<void>((resolve, reject) => {
@@ -1612,14 +1652,24 @@ export default function HostSessionControllerPage() {
         window.addEventListener("message", onMessage);
       });
       // Success — reset circuit-breaker and resume polling.
-      spotifyDisconnectedRef.current = false;
-      setSpotifyDisconnected(false);
-      commitRuntime((prev) => ({ ...prev, warningMessage: null }));
-      void pollStatus();
+      markSpotifyConnected();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to reconnect Spotify.");
     }
   }
+
+  // Back from a full-page Spotify sign-in (?spotify=connected|error).
+  useEffect(() => {
+    const outcome = takeSpotifyOutcome();
+    if (!outcome) return;
+    if (outcome === "error") {
+      setError("Spotify sign-in did not finish. Try Connect Spotify again.");
+      return;
+    }
+    markSpotifyConnected();
+    // Runs once on arrival; the handlers it calls are stable enough for that.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ---- Screen navigation (Change 2) ----
   // The navigable show: excludes system (sys-*) and on-demand overlay screens
@@ -2018,6 +2068,11 @@ export default function HostSessionControllerPage() {
                   : "This screen is read only and follows the device running the game. Take over is offered once that device has been quiet for 30 seconds."}
               </Banner>
             )}
+            {runtime.mode === "running" && !wakeLock.isLocked && wakeLock.error ? (
+              <Banner tone="warning">
+                This screen may go to sleep, which pauses the game. On iPhone set Auto-Lock to Never and turn off Low Power Mode.
+              </Banner>
+            ) : null}
             {control.state.error ? (
               <Banner tone="warning" title="Cannot check who has control">
                 {control.state.error} The console keeps trying.

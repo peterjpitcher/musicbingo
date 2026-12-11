@@ -1,5 +1,6 @@
 "use client";
 
+import { spotifyAuthorizeUrl, takeSpotifyOutcome } from "@/lib/spotifyReturnPath";
 import Link from "next/link";
 
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
@@ -501,6 +502,9 @@ function PrepPageInner() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => setSpotifyConnected(Boolean(data?.connected)))
       .catch(() => {});
+    // Back from a full-page Spotify sign-in (?spotify=connected|error).
+    const outcome = takeSpotifyOutcome();
+    if (outcome === "error") setError("Spotify sign-in did not finish. Try Connect Spotify again.");
   }, []);
 
   /** Apply a stored draft over the wizard state (new-game restore and edit-mode restore). */
@@ -1046,7 +1050,11 @@ function PrepPageInner() {
     setSpotifyConnecting(true);
     try {
       const w = window.open("/api/spotify/authorize", "spotify_auth", "popup,width=520,height=720");
-      if (!w) throw new Error("Popup blocked. Please allow popups for this site and try again.");
+      if (!w) {
+        // Popup blocked (common on iPhone): sign in on this page and come back.
+        window.location.assign(spotifyAuthorizeUrl(window.location));
+        return false;
+      }
 
       await new Promise<void>((resolve, reject) => {
         const cleanup = () => {
