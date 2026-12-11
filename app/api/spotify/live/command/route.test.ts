@@ -316,6 +316,19 @@ describe("POST /api/spotify/live/command", () => {
     expect(spotify.calls.filter((call) => call.path === "/me/player/play").every((call) => call.deviceId === "laptop")).toBe(true);
   });
 
+  it("does not call a pause done when the pinned speaker is gone but the phone is still playing", async () => {
+    spotify.devices = [{ id: "phone", name: "Phone", type: "Smartphone", is_active: true, is_restricted: false }];
+    spotify.trackId = "song";
+    spotify.isPlaying = true;
+
+    const res = await POST(command({ action: "pause", deviceId: "laptop" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(data.ok).toBe(false);
+    expect(data.error.code).toBe("PINNED_DEVICE_MISSING");
+  });
+
   it("says Spotify is not open when there is no device at all", async () => {
     const res = await POST(command({ action: "play_track", trackId: "welcome" }));
     const data = await res.json();

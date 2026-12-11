@@ -416,10 +416,16 @@ export async function POST(request: NextRequest) {
       // Spotify refuses to pause what is already paused and to resume what is
       // already playing. The host asked for the state the player is in, so
       // that is a success, not an error banner in the middle of a show.
+      // With a pinned speaker the shortcut only holds for that speaker: music
+      // still playing on another device (the phone) is not "already paused",
+      // and playing elsewhere is not "already resumed" on the pinned one.
+      const onPinnedSpeaker = !pinned || state?.activeDevice?.id === deviceId;
+      const playingNow = Boolean(state?.playback?.isPlaying);
       const alreadyInState =
         (action === "pause" &&
-          (err.code === "NO_ACTIVE_DEVICE" || (err.code === "RESTRICTED" && !state?.playback?.isPlaying))) ||
-        (action === "resume" && err.code === "RESTRICTED" && Boolean(state?.playback?.isPlaying));
+          ((err.code === "NO_ACTIVE_DEVICE" && !(pinned && playingNow)) ||
+            (err.code === "RESTRICTED" && !playingNow))) ||
+        (action === "resume" && err.code === "RESTRICTED" && playingNow && onPinnedSpeaker);
       if (alreadyInState) {
         const response = NextResponse.json(
           {
