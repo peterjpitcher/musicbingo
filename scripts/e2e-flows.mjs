@@ -1342,6 +1342,8 @@ async function main() {
         const page = await context.newPage();
         await page.goto(`${BASE_URL}/host/flow-live-phone`, { waitUntil: "domcontentloaded" });
         await page.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+        // Measure once the console has read the game and holds control, not while it is still checking.
+        await waitUntilEnabled(page.getByRole("button", { name: "Start Game 1" }), 15_000);
         if (startGame) {
           await page.getByRole("button", { name: "Start Game 1" }).click();
           await page.locator(".hm-list").waitFor({ timeout: 15_000 });
@@ -1547,12 +1549,21 @@ async function main() {
         }
       }
 
-      // Before any game is live and with no song list at all, Run of Show takes the top right.
+      // Before any game is live, the right column starts level with Now Playing:
+      // game 1's song list (from Spotify) first, with Run of Show straight under it.
       const idle = await openConsole("idle", { viewport: { width: 1000, height: 760 }, hasTouch: true, isMobile: true }, { startGame: false });
       try {
         const now = await box(idle.page, ".hm-now");
+        const side = await box(idle.page, ".hm-side");
         const ros = await box(idle.page, ".hm-ros");
-        assert.ok(now.x < ros.x && Math.abs(ros.y - now.y) < 4, "idle tablet: Run of Show sits level with Now Playing");
+        assert.ok(now.x < side.x && Math.abs(side.y - now.y) < 4, "idle tablet: the right column sits level with Now Playing");
+        if (await visible(idle.page, ".hm-list")) {
+          const list = await box(idle.page, ".hm-list");
+          const gap = ros.y - (list.y + list.height);
+          assert.ok(gap >= 0 && gap < 40, `idle tablet: Run of Show sits straight under the song list (gap ${Math.round(gap)}px)`);
+        } else {
+          assert.ok(Math.abs(ros.y - now.y) < 4, "idle tablet: with no song list, Run of Show sits level with Now Playing");
+        }
         await shot(idle.page, "tablet-1000-idle");
       } finally {
         await idle.context.close();
@@ -1808,6 +1819,7 @@ async function main() {
         shared.control.dropRelease = true;
         await laptop.context.close();
         await new Promise((resolve) => setTimeout(resolve, 4_000));
+        const phoneSaves = [];
         // The phone still holds a blank save from earlier that never reached the server.
         phone = await openRemoteConsole(shared, sessionId, PHONE, {
           fn: ([id]) => {
@@ -1817,12 +1829,21 @@ async function main() {
             );
           },
           arg: [sessionId],
+        }, async (context) => {
+          context.on("request", (request) => {
+            if (/\/commands$/.test(new URL(request.url()).pathname)) phoneSaves.push(request.postDataJSON()?.runtime);
+          });
         });
         await waitUntil(() => shared.control.controllerId && shared.control.controllerId !== laptopDevice, "the phone takes over from the quiet laptop", 30_000);
         // Long enough for the 5-second save retry to have run.
         await new Promise((resolve) => setTimeout(resolve, 7_000));
-        const teams = shared.runtimes.get(sessionId)?.teamScores ?? [];
-        assert.ok(teams.some((t) => t.name === "Five Shaggers" && t.score === 30), "the old queued save did not wipe the team");
+        assert.ok(phoneSaves.length > 0, "the phone saved after taking over");
+        for (const runtime of phoneSaves) {
+          assert.ok(
+            (runtime?.teamScores ?? []).some((t) => t.name === "Five Shaggers" && t.score === 30),
+            "no save from the phone puts the old blank game over the live one"
+          );
+        }
       } finally {
         await phone?.context.close();
         await laptop.context.close().catch(() => {});
