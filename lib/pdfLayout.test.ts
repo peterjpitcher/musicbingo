@@ -115,7 +115,7 @@ describe("run sheet", () => {
   const songs: Song[] = [{ artist: "Wham!", title: "Last Christmas" }] as Song[];
   const game = { theme: "Christmas", songs, challengeSongs: [] };
 
-  it("lists every upcoming event it is given, up to eight", async () => {
+  it("lists every upcoming event the feed can send", async () => {
     const events = Array.from({ length: 10 }, (_, i) => makeEvent(i + 1));
     const bytes = await renderRunSheetPdf({
       eventDateInput: "2026-12-11",
@@ -126,7 +126,7 @@ describe("run sheet", () => {
     });
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(3);
-    expect(RUN_SHEET_MAX_EVENTS).toBe(8);
+    expect(RUN_SHEET_MAX_EVENTS).toBe(12);
   });
 
   it("still leaves out a warm-up row for a game with no warm-up song", () => {

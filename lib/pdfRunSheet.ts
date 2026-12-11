@@ -346,7 +346,7 @@ function drawRunningOrder(doc: Doc, rows: ScheduleRow[], x: number, width: numbe
   const textW = width - (textX - x);
   rows.forEach((row, index) => {
     const titleLines = wrapLines(row.title, doc.fontFor(true), 9.6, textW);
-    const noteLines = wrapLines(row.note, doc.fontFor(false), 8.2, textW).slice(0, 2);
+    const noteLines = wrapLines(row.note, doc.fontFor(false), 8.2, textW).slice(0, 3);
     const rowH = Math.max(badge + 8, 6 + titleLines.length * 11.5 + noteLines.length * 10 + 5);
     const rowTop = y;
     doc.page.drawRectangle({
@@ -558,8 +558,8 @@ function drawEventRow(doc: Doc, event: NormalisedEvent): void {
   doc.rule(doc.y, { thickness: 0.45, color: RULE_SOFT });
 }
 
-/** Every upcoming event the feed returned (up to this many), for the closing plug. */
-export const RUN_SHEET_MAX_EVENTS = 8;
+/** Every upcoming event the feed returns (it sends at most 12), for the closing plug. */
+export const RUN_SHEET_MAX_EVENTS = 12;
 
 function drawUpcomingEvents(doc: Doc, params: RenderRunSheetPdfParams): void {
   sectionHeading(doc, 5, "Upcoming events", "Mention at the end");

@@ -845,11 +845,18 @@ export async function renderEventsPage(
   // --- Featured event ---
   const featured = events[0]!;
   const rest = events.slice(1);
-  const featuredH = rest.length === 0 ? Math.min(bodyTop - bodyBottom, mmToPt(120)) : mmToPt(rest.length > 3 ? 56 : 72);
-  const featuredBottom = bodyTop - featuredH;
+  // A quiet month keeps the normal sizes and sits in the middle of the page,
+  // rather than stretching boxes to fill it.
+  const featuredH = mmToPt(rest.length === 0 ? 100 : rest.length > 3 ? 56 : 72);
+  const listRowMax = mmToPt(34);
+  const listHeadH = mmToPt(7) + 11 + mmToPt(4);
+  const naturalH = featuredH + (rest.length ? listHeadH + rest.length * listRowMax : 0);
+  const centreShift = Math.max(0, (bodyTop - bodyBottom - naturalH) / 2);
+  const blockTop = bodyTop - centreShift;
+  const featuredBottom = blockTop - featuredH;
   const featPad = mmToPt(5);
   page.drawRectangle({ x: marginX, y: featuredBottom, width: contentW, height: featuredH, borderColor: black, borderWidth: 2 });
-  if (style !== "classic") drawCornerOrnament(page, style, marginX + contentW - mmToPt(7), bodyTop - mmToPt(6), 14);
+  if (style !== "classic") drawCornerOrnament(page, style, marginX + contentW - mmToPt(7), blockTop - mmToPt(6), 14);
 
   const featQr = Math.min(mmToPt(36), featuredH - 2 * featPad - mmToPt(6));
   const featQrX = marginX + contentW - featPad - featQr;
@@ -857,7 +864,7 @@ export async function renderEventsPage(
   const featTextX = marginX + featPad;
   const featTextMaxW = (hasFeatQr ? featQrX - mmToPt(6) : marginX + contentW - featPad) - featTextX;
 
-  let cursor = bodyTop - featPad;
+  let cursor = blockTop - featPad;
   const eyebrow = "NEXT UP  ·  DON'T MISS";
   page.drawText(sanitizePdfText(eyebrow, fontBold), { x: featTextX, y: cursor - 8, size: 8, font: fontBold, color: muted });
   cursor -= 8 + mmToPt(3);
@@ -931,7 +938,7 @@ export async function renderEventsPage(
   page.drawText("COMING UP", { x: marginX, y: listTop - 11, size: 13, font: fontBold, color: black });
   const rowsTop = listTop - 11 - mmToPt(4);
   const available = rowsTop - bodyBottom;
-  const rowH = Math.min(mmToPt(40), available / rest.length);
+  const rowH = Math.min(listRowMax, available / rest.length);
   const tileW = mmToPt(20);
   const rowPad = mmToPt(2.5);
 
@@ -941,8 +948,8 @@ export async function renderEventsPage(
     const bottom = top - rowH;
     page.drawLine({ start: { x: marginX, y: top }, end: { x: marginX + contentW, y: top }, thickness: i === 0 ? 1.2 : 0.6, color: i === 0 ? black : rgb(0.6, 0.6, 0.6) });
 
-    const tileH = rowH - 2 * rowPad;
-    drawDateTile(page, fontBold, ev, { x: marginX, y: bottom + rowPad, width: tileW, height: tileH });
+    const tileH = Math.min(rowH - 2 * rowPad, mmToPt(26));
+    drawDateTile(page, fontBold, ev, { x: marginX, y: top - rowPad - tileH, width: tileW, height: tileH });
 
     const qrSize = Math.min(mmToPt(22), tileH);
     const hasQr = Boolean(ev.eventUrl);
