@@ -1,3 +1,20 @@
+# Plan: run the show from the phone, laptop in the cupboard on the TV (11 December 2026)
+
+Approved 11 December 2026 (all four phases). One PR per phase. Reviewed with Fable (independent read): viable with the engine left on the phone.
+
+Findings:
+- The console tab is the engine: it polls Spotify every 2s and sends the auto-skip (`app/host/[sessionId]/page.tsx:870-1055`). If the phone locks or Safari goes to the background, the song plays on in full and the TV does not move on; it catches up when the phone is woken (`page.tsx:1067`). The TV works out reveals by itself.
+- The console never tells Spotify which speaker to use, though the command route accepts one (`app/api/spotify/live/command/route.ts:333`). If the phone's own Spotify app is active, the music comes out of the phone.
+- Spotify sign-in is a popup (`page.tsx:1575`); untested on iOS Safari.
+- The console is one column below 1080px wide, with a large TV preview at the top (`app/globals.css:629-640`). The iPhone Duo's unfolded width must be measured in the simulator before choosing the breakpoint.
+
+- [x] Phase 0 (next show, PR #41): pin the laptop's Spotify as the speaker for the game and send it with every command; route test; show-night checklist
+- [ ] Phase 1: phone layout. Unfolded: left = Now Playing, Game Flow; right = Playlist (songs played and left), Run of Show beneath; pinned top bar (Spotify status, Award Points, on-TV label) and Prev/Next dock; Setup panels (Content, Welcome Song, Timing, Pair TV, TV links) folded into one Setup section; TV preview hidden on the phone. Folded: one column in that order. CSS only, so folding never reloads the engine. Laptop layout above 1080px unchanged. Playwright at the measured sizes plus a simulator check folded, half open and open
+- [ ] Phase 2: iOS hardening: full-page Spotify sign-in fallback, a warning if the phone refuses to stay awake, a speaker picker
+- [ ] Phase 3: laptop safety net: the TV window on the laptop skips a song that overruns by about 8s, only if that same song is still playing (no double skip)
+
+---
+
 # Housekeeping: addresses and the London and UTC test pair (6 November 2026)
 
 Spec M-1 and M-2 (`tasks/2026-11-06-anchor-nights-standard-spec.md`).

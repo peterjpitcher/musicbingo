@@ -268,6 +268,67 @@ describe("POST /api/spotify/live/command", () => {
     expect(spotify.calls.some((call) => call.path === "/me/player/play" && call.deviceId)).toBe(false);
   });
 
+  it("passes a pinned speaker to Spotify and plays only there", async () => {
+    spotify.devices = [laptop({ is_active: false }), { id: "phone", name: "Phone", type: "Smartphone", is_active: true, is_restricted: false }];
+
+    const res = await POST(command({ action: "play_track", trackId: "welcome", deviceId: "laptop" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.ok).toBe(true);
+    const plays = spotify.calls.filter((call) => call.path === "/me/player/play");
+    expect(plays.map((call) => call.deviceId)).toEqual(["laptop"]);
+  });
+
+  it("passes a pinned speaker on every kind of command", async () => {
+    spotify.devices = [laptop()];
+    spotify.trackId = "t1";
+    spotify.isPlaying = true;
+    for (const body of [
+      { action: "pause" },
+      { action: "resume" },
+      { action: "next" },
+      { action: "previous" },
+      { action: "seek", positionMs: 1000 },
+      { action: "play_game", playlistId: "pl" },
+      { action: "play_break", playlistId: "pl" },
+      { action: "resume_from_track", playlistId: "pl", trackId: "t1" },
+    ]) {
+      spotify.calls = [];
+      await POST(command({ ...body, deviceId: "laptop" }));
+      const player = spotify.calls.filter((call) => call.path.startsWith("/me/player/") && call.path !== "/me/player/devices");
+      expect(player.length, String(body.action)).toBeGreaterThan(0);
+      for (const call of player) expect(call.deviceId, `${body.action} ${call.path}`).toBe("laptop");
+    }
+  });
+
+  it("answers PINNED_DEVICE_MISSING and never picks another device when the pinned one is gone", async () => {
+    spotify.devices = [{ id: "phone", name: "Phone", type: "Smartphone", is_active: false, is_restricted: false }];
+
+    const res = await POST(command({ action: "play_track", trackId: "welcome", deviceId: "laptop" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(data.ok).toBe(false);
+    expect(data.error.code).toBe("PINNED_DEVICE_MISSING");
+    expect(data.error.message).toMatch(/not open in Spotify/);
+    expect(spotify.calls.some((call) => call.path === "/me/player/devices")).toBe(false);
+    expect(spotify.calls.filter((call) => call.path === "/me/player/play").every((call) => call.deviceId === "laptop")).toBe(true);
+  });
+
+  it("does not call a pause done when the pinned speaker is gone but the phone is still playing", async () => {
+    spotify.devices = [{ id: "phone", name: "Phone", type: "Smartphone", is_active: true, is_restricted: false }];
+    spotify.trackId = "song";
+    spotify.isPlaying = true;
+
+    const res = await POST(command({ action: "pause", deviceId: "laptop" }));
+    const data = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(data.ok).toBe(false);
+    expect(data.error.code).toBe("PINNED_DEVICE_MISSING");
+  });
+
   it("says Spotify is not open when there is no device at all", async () => {
     const res = await POST(command({ action: "play_track", trackId: "welcome" }));
     const data = await res.json();

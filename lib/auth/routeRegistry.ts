@@ -72,6 +72,7 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = Object.freeze([
   { path: "/api/spotify/create-playlist", methods: ["POST"], protection: "staff", caller: "staff browser", sideEffects: "creates Spotify playlists" },
   { path: "/api/spotify/disconnect", methods: ["POST"], protection: "staff", caller: "staff browser", sideEffects: "clears the Spotify cookies" },
   { path: "/api/spotify/live/command", methods: ["POST"], protection: "staff", caller: "staff browser", sideEffects: "controls Spotify playback" },
+  { path: "/api/spotify/live/devices", methods: ["GET"], protection: "staff", caller: "staff browser", sideEffects: "none (read)" },
   { path: "/api/spotify/live/status", methods: ["GET"], protection: "staff", caller: "staff browser", sideEffects: "none (read)" },
   { path: "/api/spotify/playlist-tracks/[playlistId]", methods: ["GET"], protection: "staff", caller: "staff browser", sideEffects: "none (read)" },
   { path: "/api/spotify/playlist/[playlistId]/resolve-missing", methods: ["POST"], protection: "staff", caller: "staff browser", sideEffects: "adds found tracks to a Spotify playlist" },

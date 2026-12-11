@@ -20,6 +20,8 @@ import { ContentPanel } from "@/components/host/ContentPanel";
 import { WelcomeSongPanel } from "@/components/host/WelcomeSongPanel";
 import { PlaylistPanel } from "@/components/host/PlaylistPanel";
 import { AwardPointsModal, type AwardPreset } from "@/components/host/AwardPointsModal";
+import { SpeakerModal } from "@/components/host/SpeakerModal";
+import { speakerMismatch } from "@/lib/live/speaker";
 import { SCREEN_REGISTRY } from "@/components/screens/registry";
 import { ScoreToastOverlay } from "@/components/screens/ScoreToastOverlay";
 import { EditContext, type EditContextValue } from "@/components/motifs/EditContext";
@@ -253,6 +255,9 @@ export default function HostSessionControllerPage() {
   const [titleRevealSecondsInput, setTitleRevealSecondsInput] = useState<string>("");
   const [artistRevealSecondsInput, setArtistRevealSecondsInput] = useState<string>("");
   const [awardModalOpen, setAwardModalOpen] = useState<boolean>(false);
+  const [speakerModalOpen, setSpeakerModalOpen] = useState<boolean>(false);
+  /** The device Spotify last reported as playing, to warn when it is not the pinned speaker. */
+  const [activeSpotifyDevice, setActiveSpotifyDevice] = useState<{ id: string | null; name: string } | null>(null);
   const [_timingSaving, setTimingSaving] = useState<boolean>(false);
   // Resolved Spotify track IDs for all challenge songs of the active game.
   const challengeTrackIdsRef = useRef<Set<string>>(new Set());
@@ -668,6 +673,11 @@ export default function HostSessionControllerPage() {
       if (!session) return;
       const warnings = normalizeWarnings(payload.warnings);
       const track = normalizeTrackSnapshot(payload.playback);
+      setActiveSpotifyDevice(
+        payload.activeDevice
+          ? { id: payload.activeDevice.id ?? null, name: payload.activeDevice.name ?? "another device" }
+          : null
+      );
       commitRuntime((prev) => {
         const game = prev.activeGameNumber
           ? session.games.find((g) => g.gameNumber === prev.activeGameNumber) ?? null
@@ -986,7 +996,7 @@ export default function HostSessionControllerPage() {
           await fetch("/api/spotify/live/command", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "pause" }),
+            body: JSON.stringify({ action: "pause", deviceId: runtimeRef.current.playbackDevice?.id }),
           }).catch(() => {});
           return;
         }
@@ -999,7 +1009,7 @@ export default function HostSessionControllerPage() {
           const nextRes = await fetch("/api/spotify/live/command", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "next" }),
+            body: JSON.stringify({ action: "next", deviceId: runtimeRef.current.playbackDevice?.id }),
           });
           if (nextRes.ok) {
             advanceFailCountRef.current = 0;
@@ -1096,7 +1106,7 @@ export default function HostSessionControllerPage() {
         const res = await fetch("/api/spotify/live/command", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action, ...(payload ?? {}) }),
+          body: JSON.stringify({ action, ...(payload ?? {}), deviceId: runtimeRef.current.playbackDevice?.id }),
         });
         if (res.status === 401) {
           const bodyText = await res.text().catch(() => "");
@@ -1893,6 +1903,8 @@ export default function HostSessionControllerPage() {
     isOnPlayScreen &&
     !runtime.isIntroSong;
 
+  const wrongSpeaker = speakerMismatch(runtime.playbackDevice, activeSpotifyDevice);
+
   // Game 1 / Game 2 theme for PlaylistPanel
   const gameThemeKey = (runtime.activeGameNumber === 2 ? "g2theme" : "g1theme") as ContentKey;
   const gameThemeLabel = getContent(gameThemeKey, { runtime, session, brand: effectiveBrand });
@@ -1920,6 +1932,22 @@ export default function HostSessionControllerPage() {
                   ? "Manual Mode"
                   : "Spotify Connected"}
               </span>
+              {/* Speaker pin: the Spotify app the music must play on */}
+              <button
+                type="button"
+                className={buttonClass({ variant: "outline", size: "sm" })}
+                onClick={() => setSpeakerModalOpen(true)}
+                disabled={!isController}
+                title={
+                  !isController
+                    ? "Take control before choosing the speaker."
+                    : runtime.playbackDevice
+                      ? "Change the speaker this game plays on."
+                      : "Pick the Spotify app the music plays on."
+                }
+              >
+                {runtime.playbackDevice ? `Speaker: ${runtime.playbackDevice.name}` : "Choose speaker"}
+              </button>
               {/* Award points */}
               <button
                 type="button"
@@ -2030,6 +2058,25 @@ export default function HostSessionControllerPage() {
                 action={<DismissButton onClick={() => setNotice("")} />}
               >
                 {notice}
+              </Banner>
+            ) : null}
+            {wrongSpeaker && runtime.playbackDevice ? (
+              <Banner
+                tone="warning"
+                action={
+                  isController ? (
+                    <button
+                      type="button"
+                      className={buttonClass({ variant: "primary", size: "sm" })}
+                      disabled={_commandBusy}
+                      onClick={() => void sendCommand("resume")}
+                    >
+                      {`Play on ${runtime.playbackDevice.name}`}
+                    </button>
+                  ) : undefined
+                }
+              >
+                {`Music is playing on ${wrongSpeaker}, not ${runtime.playbackDevice.name}.`}
               </Banner>
             ) : null}
             {playbackWarning ? (
@@ -2378,6 +2425,12 @@ export default function HostSessionControllerPage() {
               </button>
             </div>
           </Dock>
+          <SpeakerModal
+            open={speakerModalOpen && isController}
+            pinned={runtime.playbackDevice ?? null}
+            onClose={() => setSpeakerModalOpen(false)}
+            onPick={(device) => commitRuntime((prev) => ({ ...prev, playbackDevice: device }))}
+          />
           <AwardPointsModal
             open={awardModalOpen}
             teams={runtime.teamScores}

@@ -286,7 +286,19 @@ export type LiveRuntimeState = {
    * `introTitle`/`introArtist` content keys — this field exists purely to back manual playback.
    */
   welcomeSong?: WelcomeSong;
+  /**
+   * The Spotify speaker this game is pinned to (for example the laptop in the
+   * cupboard). Every command from the console carries its id, so the music
+   * never plays from the host's phone. Optional: older runtimes omit it.
+   */
+  playbackDevice?: PlaybackDevice | null;
   updatedAtMs: number;
+};
+
+export type PlaybackDevice = {
+  id: string;
+  name: string;
+  type: string;
 };
 
 export type WelcomeSong = {
@@ -360,6 +372,7 @@ export function makeEmptyRuntimeState(sessionId: string): LiveRuntimeState {
     isIntroSong: false,
     introPlayed: false,
     welcomeSong: DEFAULT_WELCOME_SONG,
+    playbackDevice: null,
     updatedAtMs: 0,
   };
 }
