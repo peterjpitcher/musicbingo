@@ -1,5 +1,6 @@
 "use client";
 
+import { spotifyAuthorizeUrl, takeSpotifyOutcome } from "@/lib/spotifyReturnPath";
 import { useEffect, useState } from "react";
 
 import { BrandSelector } from "@/components/brand/BrandSelector";
@@ -125,6 +126,11 @@ export default function HostDashboardPage() {
       } finally {
         setLoading(false);
       }
+      // Back from a full-page Spotify sign-in (?spotify=connected|error). Read
+      // after the list loads, because refreshSessions clears the error line.
+      const outcome = takeSpotifyOutcome();
+      if (outcome === "connected") setNotice("Spotify connected.");
+      if (outcome === "error") setError("Spotify sign-in did not finish. Try Connect Spotify again.");
       fetch("/api/spotify/status", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => setSpotifyConnected(Boolean(data?.connected)))
@@ -188,7 +194,11 @@ export default function HostDashboardPage() {
     try {
       const callbackUrl = `${window.location.origin}/api/spotify/callback`;
       const w = window.open("/api/spotify/authorize", "spotify_auth", "popup,width=520,height=720");
-      if (!w) throw new Error("Popup blocked. Please allow popups for this site and try again.");
+      if (!w) {
+        // Popup blocked (common on iPhone): sign in on this page and come back.
+        window.location.assign(spotifyAuthorizeUrl(window.location));
+        return false;
+      }
 
       await new Promise<void>((resolve, reject) => {
         const cleanup = () => {
