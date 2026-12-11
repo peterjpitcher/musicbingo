@@ -4,6 +4,7 @@ import { BrandSelector } from "@/components/brand/BrandSelector";
 import { parseRevealConfigInputs } from "@/lib/live/timing";
 import { MAX_SONG_PLAY_MS, MIN_SONG_PLAY_MS } from "@/lib/live/types";
 import { DEFAULT_BREAK_PLAYLIST_URL, isSpotifyOwnedPlaylist } from "@/lib/spotifyPlaylistId";
+import { PRINT_STYLE_CHOICES, isPrintStyleChoice, type PrintStyleChoice } from "@/lib/printStyle";
 import { Button } from "@anchor-nights/kit/ui";
 
 type StepEventSetupProps = {
@@ -24,6 +25,8 @@ type StepEventSetupProps = {
   onSessionName: (v: string) => void;
   breakPlaylistId: string;
   onBreakPlaylistId: (v: string) => void;
+  printStyle: PrintStyleChoice;
+  onPrintStyle: (v: PrintStyleChoice) => void;
   selectedBrandId: string | null;
   onSelectedBrandId: (v: string) => void;
   onNext: () => void;
@@ -47,6 +50,8 @@ export function StepEventSetup({
   onSessionName,
   breakPlaylistId,
   onBreakPlaylistId,
+  printStyle,
+  onPrintStyle,
   selectedBrandId,
   onSelectedBrandId,
   onNext,
@@ -99,6 +104,22 @@ export function StepEventSetup({
             onChange={(e) => onCountInput(e.target.value)}
           />
           <span className="help">{(Number.parseInt(countInput, 10) || 0) * 3} cards total</span>
+        </div>
+        <div className="fg">
+          <label>Card style</label>
+          <select
+            value={printStyle}
+            onChange={(e) => {
+              if (isPrintStyleChoice(e.target.value)) onPrintStyle(e.target.value);
+            }}
+          >
+            {PRINT_STYLE_CHOICES.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+          <span className="help">Black ink only. Changes the decorations on the cards, What&apos;s On page and run sheet.</span>
         </div>
         <div className="fg">
           <label>Venue / brand</label>

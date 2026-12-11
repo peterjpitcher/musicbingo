@@ -33,6 +33,7 @@ import { fetchBrandLogoPngBytes } from "@/lib/brands/brandStorage";
 import type { BrandConfig } from "@/lib/brands/types";
 import { requireStaff } from "@/lib/auth/routeGuard";
 import { reportError } from "@/lib/reportError";
+import { resolvePrintStyle, type PrintStyle } from "@/lib/printStyle";
 
 export const runtime = "nodejs";
 
@@ -124,6 +125,7 @@ async function renderGamePdfWithEvents(params: {
   logoRightPngBytes: Uint8Array | null;
   events: NormalisedEvent[];
   brandConfig: BrandConfig | null;
+  style: PrintStyle;
 }): Promise<Uint8Array> {
   const cardsPdfBytes = await renderCardsPdf(params.cards, {
     eventDate: params.eventDate,
@@ -132,6 +134,7 @@ async function renderGamePdfWithEvents(params: {
     logoRightPngBytes: params.logoRightPngBytes,
     showCardId: true,
     brandConfig: params.brandConfig,
+    style: params.style,
   });
 
   const pdf = await PDFDocument.load(cardsPdfBytes);
@@ -149,6 +152,7 @@ async function renderGamePdfWithEvents(params: {
     logoLeftPngBytes: params.logoLeftPngBytes,
     logoRightPngBytes: params.logoRightPngBytes,
     brandConfig: params.brandConfig,
+    style: params.style,
   });
 
   // copyPages shares the source page's resources (e.g. the QR image) across all
@@ -172,6 +176,7 @@ export async function POST(request: NextRequest) {
       return new Response("Event date is required.", { status: 400 });
     }
     const eventDateDisplay = formatEventDateDisplay(eventDateInput);
+    const printStyle = resolvePrintStyle(asString(form.get("print_style")), eventDateInput);
 
     const CARDS_PER_PAGE = 3;
     const pagesRaw = asString(form.get("count")).trim() || "40";
@@ -332,6 +337,7 @@ export async function POST(request: NextRequest) {
       normalSongSeconds,
       brandConfig,
       logoPngBytes: logoLeftPngBytes,
+      style: printStyle,
     };
 
     const [pdfGame1Bytes, pdfGame2Bytes, runSheetBytes] = await Promise.all([
@@ -343,6 +349,7 @@ export async function POST(request: NextRequest) {
         logoRightPngBytes,
         events: upcomingEvents,
         brandConfig,
+        style: printStyle,
       }),
       renderGamePdfWithEvents({
         cards: cardsGame2,
@@ -352,6 +359,7 @@ export async function POST(request: NextRequest) {
         logoRightPngBytes,
         events: upcomingEvents,
         brandConfig,
+        style: printStyle,
       }),
       renderRunSheetPdf(runOfShowInput),
     ]);

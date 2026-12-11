@@ -51,6 +51,7 @@ function makeDraft(): PrepDraftV1 {
     liveSessionName: "Music Bingo - July 18th 2026",
     liveSessionNameDirty: true,
     breakPlaylistId: "",
+    printStyle: "party",
     selectedBrandId: null,
     game1Theme: "80s",
     game1SongsText: "ABBA - Waterloo\nQueen - Under Pressure",
@@ -291,4 +292,17 @@ test("playlistInputSignature ignores song start times, so changing one keeps the
   const withStart = { ...base, game1SongsText: base.game1SongsText.replace(/\n|$/, " @0:40$&") };
   expect(withStart.game1SongsText).not.toBe(base.game1SongsText);
   expect(playlistInputSignature(withStart)).toBe(playlistInputSignature(base));
+});
+
+test("printStyle survives a round trip", () => {
+  const draft = makeDraft();
+  writePrepDraft(draft);
+  expect(readPrepDraft()?.printStyle).toBe("party");
+});
+
+test("a draft with no or junk printStyle falls back to auto", () => {
+  const { printStyle: _omitted, ...withoutStyle } = makeDraft();
+  expect(sanitizePrepDraft(withoutStyle)?.printStyle).toBe("auto");
+  expect(sanitizePrepDraft({ ...withoutStyle, printStyle: "halloween" })?.printStyle).toBe("auto");
+  expect(sanitizePrepDraft({ ...withoutStyle, printStyle: 3 })?.printStyle).toBe("auto");
 });

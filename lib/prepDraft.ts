@@ -1,6 +1,7 @@
 import { isObject } from "@/lib/live/validate";
 import { songListWithoutStartTimes } from "@/lib/parser";
 import type { IntroSong } from "@/lib/live/types";
+import { isPrintStyleChoice, type PrintStyleChoice } from "@/lib/printStyle";
 
 /**
  * Autosaved draft of the /prep wizard, stored in localStorage so a refresh,
@@ -102,6 +103,8 @@ export type PrepDraftV1 = {
   liveSessionName: string;
   liveSessionNameDirty: boolean;
   breakPlaylistId: string;
+  /** Absent from drafts written before print styles; read back as "auto". */
+  printStyle?: PrintStyleChoice;
   selectedBrandId: string | null;
   game1Theme: string;
   game1SongsText: string;
@@ -218,6 +221,7 @@ export function sanitizePrepDraft(input: unknown): PrepDraftV1 | null {
     liveSessionName: str(input.liveSessionName),
     liveSessionNameDirty: input.liveSessionNameDirty === true,
     breakPlaylistId: str(input.breakPlaylistId),
+    printStyle: isPrintStyleChoice(input.printStyle) ? input.printStyle : "auto",
     selectedBrandId: typeof input.selectedBrandId === "string" ? input.selectedBrandId : null,
     game1Theme: str(input.game1Theme),
     game1SongsText: str(input.game1SongsText),

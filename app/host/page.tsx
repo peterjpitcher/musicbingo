@@ -329,6 +329,9 @@ export default function HostDashboardPage() {
         if (session.prepData.game2ChallengeSongs?.length) {
           form.set("game2_challenge_songs", JSON.stringify(session.prepData.game2ChallengeSongs));
         }
+        if (session.prepData.printStyle) {
+          form.set("print_style", session.prepData.printStyle);
+        }
         if (session.prepData.game1IntroSong) {
           form.set("game1_intro_song", session.prepData.game1IntroSong);
         }
