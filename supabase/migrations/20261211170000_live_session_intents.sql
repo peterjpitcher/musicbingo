@@ -44,11 +44,21 @@ alter table public.live_session_intents enable row level security;
 revoke all on table public.live_session_intents from public, anon, authenticated;
 grant all on table public.live_session_intents to service_role;
 
-drop policy if exists active_staff_gate on public.live_session_intents;
-create policy active_staff_gate on public.live_session_intents
-  as restrictive for all to authenticated
-  using ((select public.is_active_staff()))
-  with check ((select public.is_active_staff()));
+-- The kit's active-staff gate, as on every game table. Created only where
+-- the kit sign-in migrations have run (is_active_staff exists): CI also
+-- replays the game migrations without them, and there the revokes above are
+-- what keep the table closed.
+do $gate$
+begin
+  if to_regprocedure('public.is_active_staff()') is not null then
+    drop policy if exists active_staff_gate on public.live_session_intents;
+    create policy active_staff_gate on public.live_session_intents
+      as restrictive for all to authenticated
+      using ((select public.is_active_staff()))
+      with check ((select public.is_active_staff()));
+  end if;
+end;
+$gate$;
 
 -- Queue one request from a remote. Returns {ok, id} or {ok: false, reason}
 -- where reason is inactive, missing or busy (more than 50 pending requests
