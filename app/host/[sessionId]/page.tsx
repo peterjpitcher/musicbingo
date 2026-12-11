@@ -698,12 +698,21 @@ export default function HostSessionControllerPage() {
         }
         if (!res.ok) throw new Error(`The remote queue answered ${res.status}.`);
         const data = (await res.json()) as { intents?: { id: number; action: RemoteAction; args: RemoteArgs }[] };
-        for (const intent of data.intents ?? []) {
+        const intents = data.intents ?? [];
+        for (let i = 0; i < intents.length; i += 1) {
+          const intent = intents[i];
           if (stopped || !isControllerRef.current) break;
           try {
             if (intent.action === "handover") {
               // Ignored by a laptop (or a phone that chose to run the show): carry on with the rest.
-              if (await handOver()) break;
+              if (await handOver()) {
+                // The claim already marked the rest of this batch as done:
+                // queue them again so the laptop, now taking control, runs them.
+                for (const rest of intents.slice(i + 1)) {
+                  if (rest.action !== "handover") await sendIntentRaw(rest.action, rest.args);
+                }
+                break;
+              }
               continue;
             }
             await remoteHandlersRef.current?.[intent.action]?.(intent.args);
@@ -724,7 +733,7 @@ export default function HostSessionControllerPage() {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [sessionId, deviceId, isController, flushSaves, releaseControl]);
+  }, [sessionId, deviceId, isController, flushSaves, releaseControl, sendIntentRaw]);
 
   // A remote whose laptop has been silent for 30 seconds runs the show itself.
   const autoTakeoverBusyRef = useRef(false);
@@ -2229,7 +2238,7 @@ export default function HostSessionControllerPage() {
       void sendCommand(action, undefined, onGameScreen ? { modeOnSuccess: "running" } : undefined);
     }
   };
-  const skipThirtySeconds = (): void => {
+  const skipThirtySeconds = async (): Promise<void> => {
     const progressMs = runtime.currentTrack?.progressMs ?? 0;
     const durationMs = runtime.currentTrack?.durationMs ?? 0;
     const requestedPos = progressMs + 30_000;
@@ -2242,7 +2251,8 @@ export default function HostSessionControllerPage() {
       extensionMs: Math.min(prev.extensionMs + skippedMs, MAX_SONG_EXTENSION_MS),
       advanceTriggeredForTrackId: null,
     }));
-    void sendCommand("seek", { positionMs: newPos });
+    // Awaited by the remote queue, so a second queued skip reads the new position.
+    await sendCommand("seek", { positionMs: newPos });
   };
   const resetToLobby = (): boolean => {
     commitRuntime((prev) => ({
