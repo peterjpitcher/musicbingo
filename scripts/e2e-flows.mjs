@@ -362,6 +362,10 @@ async function installSpotifyLiveMocks(context, options = {}) {
     commands: [],
     /** Optional (payload) => ({ status, body }) | null, to answer as Spotify would when it refuses. */
     commandOverride: null,
+    /** Devices the speaker picker lists (GET /api/spotify/live/devices). */
+    devices: [],
+    /** When set, /status reports this as the active device instead of the default laptop. */
+    activeDeviceOverride: null,
   };
 
   const tracksByGame = {
@@ -397,7 +401,9 @@ async function installSpotifyLiveMocks(context, options = {}) {
     return {
       connected: state.connected,
       canControlPlayback: state.canControlPlayback,
-      activeDevice: state.canControlPlayback
+      activeDevice: state.activeDeviceOverride
+        ? state.activeDeviceOverride
+        : state.canControlPlayback
         ? {
           id: "device-1",
           name: "Mock Laptop",
@@ -435,6 +441,15 @@ async function installSpotifyLiveMocks(context, options = {}) {
           ? buildSnapshot()
           : { connected: false, canControlPlayback: false, activeDevice: null, playback: null, warnings: ["Spotify disconnected"] }
       ),
+    });
+  });
+
+  await context.route("**/api/spotify/live/devices", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "Cache-Control": "no-store" },
+      body: JSON.stringify({ devices: state.devices }),
     });
   });
 
@@ -1528,6 +1543,70 @@ async function main() {
     });
 
     await flow10Context.close();
+
+    const flowSpeakerContext = await newStaffContext(browser, staffState);
+    await installAppDataMocks(flowSpeakerContext, { sessions: [makeLiveSessionFixture("flow-live-speaker")] });
+    const spotifySpeaker = await installSpotifyLiveMocks(flowSpeakerContext, { canControlPlayback: true });
+    spotifySpeaker.devices = [
+      { id: "phone", name: "Peter's phone", type: "Smartphone", isActive: false, isRestricted: false },
+      { id: "laptop", name: "Cupboard laptop", type: "Computer", isActive: false, isRestricted: false },
+    ];
+    await flowSpeakerContext.addInitScript((payload) => {
+      window.localStorage.setItem("music-bingo-live-sessions-v1", JSON.stringify([payload]));
+    }, makeLiveSessionFixture("flow-live-speaker"));
+    const flowSpeakerPage = await flowSpeakerContext.newPage();
+
+    await runFlow(flowResults, "Flow 10b: Host pins a speaker, is warned about the wrong one, and returns from Spotify sign-in", async () => {
+      // 3. Back from a full-page Spotify sign-in: the parameter is stripped and the notice shows.
+      await flowSpeakerPage.goto(`${BASE_URL}/host/flow-live-speaker?spotify=connected`, { waitUntil: "domcontentloaded" });
+      await flowSpeakerPage.getByText("Spotify connected.").waitFor({ timeout: 15_000 });
+      await flowSpeakerPage.waitForFunction(() => !window.location.href.includes("spotify="), null, { timeout: 10_000 });
+      assert.ok(!flowSpeakerPage.url().includes("spotify="), `address bar still has spotify=: ${flowSpeakerPage.url()}`);
+
+      // 1. Pick the laptop in the speaker picker.
+      const chooseSpeaker = flowSpeakerPage.getByRole("button", { name: "Choose speaker", exact: true });
+      await chooseSpeaker.waitFor({ timeout: 15_000 });
+      await waitUntilEnabled(chooseSpeaker);
+      await chooseSpeaker.click();
+      const dialog = flowSpeakerPage.getByRole("dialog", { name: "Choose speaker" });
+      await dialog.getByText("Cupboard laptop").waitFor({ timeout: 10_000 });
+      await dialog
+        .locator(".score-team-row", { hasText: "Cupboard laptop" })
+        .getByRole("button", { name: "Use this speaker" })
+        .click();
+      await flowSpeakerPage.getByRole("button", { name: "Speaker: Cupboard laptop", exact: true }).waitFor({ timeout: 10_000 });
+
+      // The next console command carries the pinned device.
+      const playWelcome = flowSpeakerPage.getByRole("button", { name: /Play Welcome Intro/ });
+      await playWelcome.waitFor({ timeout: 15_000 });
+      const before = spotifySpeaker.commands.length;
+      await playWelcome.click();
+      const deadline = Date.now() + 10_000;
+      while (spotifySpeaker.commands.length <= before && Date.now() < deadline) await sleep(100);
+      assert.ok(spotifySpeaker.commands.length > before, "no command was sent");
+      assert.equal(spotifySpeaker.commands.at(-1).deviceId, "laptop");
+
+      // 2. Spotify reports another speaker: the banner names it and the button resumes on the pinned one.
+      spotifySpeaker.activeDeviceOverride = {
+        id: "phone",
+        name: "Peter's phone",
+        type: "Smartphone",
+        isActive: true,
+        isRestricted: false,
+      };
+      await flowSpeakerPage
+        .getByText("Music is playing on Peter's phone, not Cupboard laptop.")
+        .waitFor({ timeout: 15_000 });
+      const beforeResume = spotifySpeaker.commands.length;
+      await flowSpeakerPage.getByRole("button", { name: "Play on Cupboard laptop", exact: true }).click();
+      const resumeDeadline = Date.now() + 10_000;
+      while (spotifySpeaker.commands.length <= beforeResume && Date.now() < resumeDeadline) await sleep(100);
+      const resumeCommand = spotifySpeaker.commands.at(-1);
+      assert.equal(resumeCommand.action, "resume");
+      assert.equal(resumeCommand.deviceId, "laptop");
+    });
+
+    await flowSpeakerContext.close();
 
     // WebKit has no clipboard permissions to grant; the flow pastes through the page instead.
     const flow11Context = await newStaffContext(
