@@ -25,6 +25,14 @@ export interface HostControl {
   takeOver: () => Promise<boolean>;
   /** A save was refused because another console holds control. */
   markLost: (secondsSinceSeen: number | null) => void;
+  /** Let go of control now (the phone handing the show back to the laptop). Resolves to whether the server accepted it. */
+  release: () => Promise<boolean>;
+  /**
+   * Take control only if nobody holds it (the holder let go), never from a
+   * console that is merely quiet: a laptop asking for the show back must not
+   * take it from another laptop that dropped off the Wi-Fi.
+   */
+  takeIfReleased: () => Promise<boolean>;
 }
 
 type ControlMethod = "POST" | "PUT";
@@ -83,6 +91,47 @@ export function useHostControl(sessionId: string, deviceId: string | null): Host
 
   const takeOver = useCallback(() => send("POST"), [send]);
 
+  const release = useCallback(async (): Promise<boolean> => {
+    if (!sessionId || !deviceId) return false;
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/control`, {
+        method: "DELETE",
+        headers: { [HOST_DEVICE_HEADER]: deviceId },
+        cache: "no-store",
+      });
+      if (!res.ok || !mounted.current) return false;
+      // Not in control from this moment: the engine stops, the saves stop.
+      statusRef.current = "lost";
+      dispatch({ type: "refused", secondsSinceSeen: 0, version: null, at: Date.now() });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [sessionId, deviceId]);
+
+  const takeIfReleased = useCallback(async (): Promise<boolean> => {
+    if (!sessionId || !deviceId) return false;
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/control`, {
+        method: "PUT",
+        headers: { [HOST_DEVICE_HEADER]: deviceId },
+        cache: "no-store",
+      });
+      assertSignedIn(res);
+      const outcome = readSaveOutcome(res.status, await res.json().catch(() => null));
+      if (!mounted.current) return false;
+      if (outcome.kind === "saved") {
+        dispatch({ type: "held", version: outcome.version });
+        return true;
+      }
+      // "Never heard from" means the holder let go; a number means it is only quiet.
+      if (outcome.kind === "not_controller" && outcome.secondsSinceSeen === null) return send("POST");
+      return false;
+    } catch {
+      return false;
+    }
+  }, [sessionId, deviceId, send]);
+
   const markLost = useCallback((secondsSinceSeen: number | null) => {
     dispatch({ type: "refused", secondsSinceSeen, version: null, at: Date.now() });
   }, []);
@@ -135,5 +184,7 @@ export function useHostControl(sessionId: string, deviceId: string | null): Host
     takeoverIn: secondsUntilTakeover(state, now),
     takeOver,
     markLost,
+    release,
+    takeIfReleased,
   };
 }

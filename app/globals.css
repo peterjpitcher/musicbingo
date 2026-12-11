@@ -672,6 +672,12 @@
 .ontv-chip {
   display: none;
 }
+
+/* The songs played and to come always render so the split layout can show
+   them; everywhere else, off the play screens, they stay hidden as before. */
+.host-main--console[data-play="no"] .hm-list {
+  display: none;
+}
 @media (max-width: 1080px) {
   .host-bar--console {
     padding: 10px 16px;
@@ -776,8 +782,9 @@
     flex: 1;
   }
   .hm-ros { grid-column: 2; grid-row: 3 / 6; }
-  /* No playlist off the play screens: the run of show takes the top. */
-  .host-main--console[data-play="no"] .hm-ros { grid-row: 1 / 6; }
+  /* The playlist is always in the right column here, played and to come. */
+  .host-main--console[data-play="no"] .hm-list { display: flex; }  /* No song list to show at all (a game with no songs yet): the run of show takes the top. */
+  .host-main--console[data-list="no"] .hm-ros { grid-row: 1 / 6; }
 }
 
 /* ---- panels: the kit card ---- */

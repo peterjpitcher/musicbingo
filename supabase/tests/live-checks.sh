@@ -125,10 +125,22 @@ check "cancelling links moves it to 2" "$(svc "select public.revoke_live_links('
 check "cancelling links for a game that does not exist answers null" "$(svc "select coalesce(public.revoke_live_links('$MISSING', '$HOST')::text, 'null')")" null
 refused "a pending account cannot cancel links" "$(svc "select public.revoke_live_links('$GAME', '$PENDING')")" inactive
 
+echo "-- the phone remote's requests (live_session_intents)"
+check "console A holds control for the remote checks" "$(svc "select public.take_live_control('$GAME', '$DEV_A', '$HOST') ->> 'ok'")" true
+check "a remote queues a request" "$(svc "select public.queue_live_intent('$GAME', '$DEV_B', '$HOST', 'nextScreen', '{}'::jsonb) ->> 'ok'")" true
+check "queueing for a game that does not exist" "$(svc "select public.queue_live_intent('$MISSING', '$DEV_B', '$HOST', 'nextScreen', '{}'::jsonb) ->> 'reason'")" missing
+check "a pending account cannot queue" "$(svc "select public.queue_live_intent('$GAME', '$DEV_B', '$PENDING', 'nextScreen', '{}'::jsonb) ->> 'reason'")" inactive
+check "a console without control cannot claim" "$(svc "select public.claim_live_intents('$GAME', '$DEV_B', '$HOST') ->> 'reason'")" not_controller
+check "the console in control claims the request" "$(svc "select public.claim_live_intents('$GAME', '$DEV_A', '$HOST') -> 'intents' -> 0 ->> 'action'")" nextScreen
+check "and it is never claimed twice" "$(svc "select jsonb_array_length(public.claim_live_intents('$GAME', '$DEV_A', '$HOST') -> 'intents')")" 0
+svc "insert into public.live_session_intents (session_id, device_id, action, created_at) values ('$GAME', '$DEV_B', 'stale', now() - interval '2 minutes')" >/dev/null
+check "a request older than 30 seconds is dropped, not run late" "$(svc "select jsonb_array_length(public.claim_live_intents('$GAME', '$DEV_A', '$HOST') -> 'intents')")" 0
+
 echo "-- closed to every API role"
 for fn in "take_live_control('$GAME', '$DEV_A', '$HOST')" "heartbeat_live_control('$GAME', '$DEV_A', '$HOST')" \
           "release_live_control('$GAME', '$DEV_A', '$HOST')" "save_live_runtime('$GAME', '$DEV_A', '$HOST', 3, '{}'::jsonb)" \
-          "revoke_live_links('$GAME', '$HOST')"; do
+          "revoke_live_links('$GAME', '$HOST')" "queue_live_intent('$GAME', '$DEV_B', '$HOST', 'x', '{}'::jsonb)" \
+          "claim_live_intents('$GAME', '$DEV_A', '$HOST')"; do
   refused "anon calls ${fn%%(*}" "$(as_anon "select public.$fn")" "permission denied"
   refused "a host calls ${fn%%(*} with the public key" "$(as_user "$HOST" "select public.$fn")" "permission denied"
 done
@@ -140,7 +152,8 @@ check "live and pairing functions anon or authenticated may execute" \
   "$(q -c "select coalesce(string_agg(p.proname, ','), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
            where n.nspname = 'public'
              and (p.proname like 'kit\\_tv\\_%' or p.proname in ('take_live_control', 'heartbeat_live_control', 'release_live_control',
-                  'save_live_runtime', 'revoke_live_links', 'live_control_open_to', 'live_sessions_runtime_version'))
+                  'save_live_runtime', 'revoke_live_links', 'live_control_open_to', 'live_sessions_runtime_version',
+                  'queue_live_intent', 'claim_live_intents'))
              and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))")" ""
 check "security definer functions without a fixed search_path" \
   "$(q -c "select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prosecdef and p.proconfig is null")" 0

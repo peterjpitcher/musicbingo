@@ -299,3 +299,68 @@ export async function updateSessionBrand(sessionId: string, brandId: string): Pr
   // An update that matched no row (the game was deleted meanwhile) did not land.
   if (!data || data.length === 0) throw new SessionNotFoundError(sessionId);
 }
+
+/** Why the database refused a remote request. */
+export type IntentRefusal = "inactive" | "missing" | "busy" | "not_controller";
+
+export type QueueIntentResult = { ok: true; id: number } | { ok: false; reason: Exclude<IntentRefusal, "not_controller"> };
+
+export type ClaimedIntent = { id: number; action: string; args: unknown; deviceId: string | null };
+
+export type ClaimIntentsResult =
+  | { ok: true; intents: ClaimedIntent[] }
+  | { ok: false; reason: Exclude<IntentRefusal, "busy"> };
+
+/** Queue one phone-remote request for the console in control (migration 20261211170000). */
+export async function queueLiveIntent(params: {
+  sessionId: string;
+  deviceId: string;
+  userId: string;
+  action: string;
+  args: unknown;
+}): Promise<QueueIntentResult> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.rpc("queue_live_intent", {
+    p_session_id: params.sessionId,
+    p_device: params.deviceId,
+    p_user: params.userId,
+    p_action: params.action,
+    p_args: params.args ?? {},
+  });
+  if (error) throw new Error(`Failed to queue a remote request: ${error.message}`);
+  const body = (data ?? {}) as { ok?: unknown; id?: unknown; reason?: unknown };
+  if (body.ok === true) return { ok: true, id: Number(body.id) };
+  if (body.reason === "inactive" || body.reason === "missing" || body.reason === "busy") return { ok: false, reason: body.reason };
+  throw new Error(`Unexpected queue result: ${JSON.stringify(body)}`);
+}
+
+/** The console in control claims (and so marks applied) every waiting remote request, oldest first. */
+export async function claimLiveIntents(params: {
+  sessionId: string;
+  deviceId: string;
+  userId: string;
+}): Promise<ClaimIntentsResult> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.rpc("claim_live_intents", {
+    p_session_id: params.sessionId,
+    p_device: params.deviceId,
+    p_user: params.userId,
+  });
+  if (error) throw new Error(`Failed to claim remote requests: ${error.message}`);
+  const body = (data ?? {}) as { ok?: unknown; reason?: unknown; intents?: unknown };
+  if (body.ok === true) {
+    const rows = Array.isArray(body.intents) ? body.intents : [];
+    const intents: ClaimedIntent[] = rows.map((row) => {
+      const r = (row ?? {}) as { id?: unknown; action?: unknown; args?: unknown; device_id?: unknown };
+      return {
+        id: Number(r.id),
+        action: typeof r.action === "string" ? r.action : "",
+        args: r.args ?? {},
+        deviceId: typeof r.device_id === "string" ? r.device_id : null,
+      };
+    });
+    return { ok: true, intents };
+  }
+  if (body.reason === "inactive" || body.reason === "missing" || body.reason === "not_controller") return { ok: false, reason: body.reason };
+  throw new Error(`Unexpected claim result: ${JSON.stringify(body)}`);
+}

@@ -64,6 +64,8 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = Object.freeze([
   { path: "/api/sessions/[id]/brand", methods: ["PUT"], protection: "staff", caller: "staff browser", sideEffects: "changes a game's venue" },
   { path: "/api/sessions/[id]/commands", methods: ["POST"], protection: "staff", caller: "staff browser", sideEffects: "saves a session event and the runtime in one transaction, held to the control lock and version" },
   { path: "/api/sessions/[id]/control", methods: ["POST", "PUT", "DELETE"], protection: "staff", caller: "staff browser", sideEffects: "POST takes, PUT keeps (heartbeat), DELETE releases the console control lock" },
+  { path: "/api/sessions/[id]/intents", methods: ["POST"], protection: "staff", caller: "staff browser", sideEffects: "queues one phone-remote request (an allow-listed show action) for the console in control" },
+  { path: "/api/sessions/[id]/intents/claim", methods: ["POST"], protection: "staff", caller: "staff browser", sideEffects: "the console in control claims and marks applied the queued remote requests" },
   { path: "/api/sessions/[id]/links", methods: ["GET", "DELETE"], protection: "staff", caller: "staff browser", sideEffects: "GET signs new host and TV links (none stored); DELETE cancels every link made so far" },
   { path: "/api/sessions/[id]/runtime", methods: ["GET", "PUT"], protection: "staff", caller: "staff browser", sideEffects: "PUT saves the live runtime, held to the control lock and version" },
   { path: "/api/sessions/import", methods: ["POST"], protection: "staff", caller: "staff browser", sideEffects: "saves an imported game" },

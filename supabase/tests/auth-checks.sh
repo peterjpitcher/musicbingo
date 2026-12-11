@@ -75,7 +75,7 @@ check "host is_active_admin()" "$(as_user "$HOST" "select public.is_active_admin
 refused "anon asks for a role" "$(as_anon "select public.current_staff_role()")" "permission denied"
 
 echo "-- game tables: the app reaches them only through the service role"
-for t in live_sessions session_runtime_snapshots session_events brands app_errors; do
+for t in live_sessions session_runtime_snapshots session_events brands app_errors live_session_intents; do
   refused "anon reads $t" "$(as_anon "select count(*) from public.$t")" "permission denied"
   refused "admin reads $t with the public key" "$(as_user "$ADMIN" "select count(*) from public.$t")" "permission denied"
   refused "host writes $t with the public key" "$(as_user "$HOST" "delete from public.$t")" "permission denied"
