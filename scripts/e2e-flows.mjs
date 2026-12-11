@@ -1755,12 +1755,17 @@ async function main() {
         // its first read of the game fails (the reset of 11 December 2026).
         shared.control.dropRelease = true;
         await laptop.context.close();
+        // Quiet for longer than the 30-second takeover (3 seconds at this time
+        // scale) before the phone reloads, so it takes control the moment it opens.
+        await new Promise((resolve) => setTimeout(resolve, 4_000));
         const phoneSaves = [];
         phone = await openRemoteConsole(shared, sessionId, PHONE, null, async (context) => {
           let failed = false;
-          await context.route((url) => /^\/api\/sessions\/[^/]+\/runtime$/.test(url.pathname), (route) => {
+          await context.route((url) => /^\/api\/sessions\/[^/]+\/runtime$/.test(url.pathname), async (route) => {
             if (failed) return route.fallback();
             failed = true;
+            // A slow failure, as on a phone's mobile data: it lands after the phone has taken control.
+            await new Promise((resolve) => setTimeout(resolve, 2_000));
             return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Down" }) });
           });
           context.on("request", (request) => {
@@ -1778,6 +1783,46 @@ async function main() {
         }
         const teams = shared.runtimes.get(sessionId)?.teamScores ?? [];
         assert.ok(teams.some((t) => t.name === "Five Shaggers" && t.score === 30), "the team and its points survive");
+      } finally {
+        await phone?.context.close();
+        await laptop.context.close().catch(() => {});
+      }
+    });
+
+    await runFlow(flowResults, "Flow R4b: A phone that takes over never sends an old save it queued earlier", async () => {
+      const sessionId = "flow-remote-4b";
+      const shared = makeSharedAppState({ sessions: [makeLiveSessionFixture(sessionId)], timeScale: 10 });
+      const laptop = await openRemoteConsole(shared, sessionId);
+      let phone;
+      try {
+        await laptop.page.getByRole("button", { name: "Start Game 1" }).waitFor({ timeout: 15_000 });
+        await laptop.page.getByRole("button", { name: "Award Points" }).click();
+        await laptop.page.getByPlaceholder("Team name").fill("Five Shaggers");
+        await laptop.page.getByRole("button", { name: "Add Team" }).click();
+        await laptop.page.getByRole("button", { name: "KaraFun 1st" }).first().click();
+        await waitUntil(
+          () => (shared.runtimes.get(sessionId)?.teamScores ?? []).some((t) => t.name === "Five Shaggers" && t.score === 30),
+          "the laptop saved the team and its points"
+        );
+        const laptopDevice = shared.control.controllerId;
+        shared.control.dropRelease = true;
+        await laptop.context.close();
+        await new Promise((resolve) => setTimeout(resolve, 4_000));
+        // The phone still holds a blank save from earlier that never reached the server.
+        phone = await openRemoteConsole(shared, sessionId, PHONE, {
+          fn: ([id]) => {
+            window.localStorage.setItem(
+              `music-bingo-runtime-sync-queue:${id}`,
+              JSON.stringify({ version: "music-bingo-live-runtime-v1", sessionId: id, mode: "idle", activeGameNumber: null, spotifyControlAvailable: true, currentTrack: null, playedTracks: [], teamScores: [], scoreToast: null, updatedAtMs: 1 })
+            );
+          },
+          arg: [sessionId],
+        });
+        await waitUntil(() => shared.control.controllerId && shared.control.controllerId !== laptopDevice, "the phone takes over from the quiet laptop", 30_000);
+        // Long enough for the 5-second save retry to have run.
+        await new Promise((resolve) => setTimeout(resolve, 7_000));
+        const teams = shared.runtimes.get(sessionId)?.teamScores ?? [];
+        assert.ok(teams.some((t) => t.name === "Five Shaggers" && t.score === 30), "the old queued save did not wipe the team");
       } finally {
         await phone?.context.close();
         await laptop.context.close().catch(() => {});

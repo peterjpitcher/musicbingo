@@ -66,6 +66,7 @@ import {
 import { readRuntimeState, writeRuntimeState } from "@/lib/live/storage";
 import {
   clearQueuedRuntime,
+  isQueuedRuntimeStale,
   pushRuntimeState,
   queueRuntime,
   readQueuedRuntime,
@@ -1157,6 +1158,10 @@ export default function HostSessionControllerPage() {
         }
         versionRef.current = stored.version;
         const serverRuntime = stored.runtime;
+        // A save this device queued earlier and never sent is dropped when
+        // the server's game is newer: sending it on taking control would put
+        // an old game over the live one.
+        if (isQueuedRuntimeStale(readQueuedRuntime(sessionId), serverRuntime)) clearQueuedRuntime(sessionId);
         // Only a game the server has never saved may start from this device's own copy.
         const persistedRuntime = serverRuntime ? null : readRuntimeState(sessionId);
         const initial = withDefaultWelcomeSong({

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { HOST_DEVICE_HEADER } from "@/lib/live/hostDevice";
-import { pushRuntimeState, readSaveOutcome, SAVE_MESSAGES, shouldRetry, syncStateFor } from "@/lib/live/runtimeSync";
+import { isQueuedRuntimeStale, pushRuntimeState, readSaveOutcome, SAVE_MESSAGES, shouldRetry, syncStateFor } from "@/lib/live/runtimeSync";
 import { makeEmptyRuntimeState } from "@/lib/live/types";
 
 /** The console's saves (spec M-9): only a save that landed counts, and a failed one is shown. */
@@ -58,11 +58,39 @@ describe("pushRuntimeState", () => {
     expect(JSON.parse(String(init.body))).toMatchObject({ expectedVersion: 7, type: "runtime_snapshot" });
   });
 
+  test("every save carries each team's total and the latest award, so a night's scoring can be checked", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, version: 2 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const runtime = {
+      ...makeEmptyRuntimeState("game-1"),
+      teamScores: [{ id: "team-a", name: "RRI's", score: 50 }],
+      scoreToast: { id: "score-1", teamId: "team-a", teamName: "RRI's", points: 50, label: "Full House", total: 50, createdAtMs: 1_000 },
+    };
+    await pushRuntimeState("game-1", runtime, { deviceId: "dev-1", expectedVersion: 1 });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).payload).toMatchObject({
+      scores: [{ id: "team-a", name: "RRI's", score: 50 }],
+      lastAward: { id: "score-1", teamName: "RRI's", points: 50, label: "Full House", atMs: 1_000 },
+    });
+  });
+
   test("a network failure is a failed save, never a silent success", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     }));
     const outcome = await pushRuntimeState("game-1", makeEmptyRuntimeState("game-1"), { deviceId: "dev-1", expectedVersion: 0 });
     expect(outcome).toEqual({ kind: "failed", message: "Failed to fetch" });
+  });
+});
+
+describe("isQueuedRuntimeStale", () => {
+  test("a queued save older than the server's game is stale and never sent", () => {
+    expect(isQueuedRuntimeStale({ updatedAtMs: 100 }, { updatedAtMs: 200 })).toBe(true);
+    expect(isQueuedRuntimeStale({ updatedAtMs: 200 }, { updatedAtMs: 200 })).toBe(true);
+  });
+  test("a newer queued save (made here while offline) is kept, and so is any save when the server has none", () => {
+    expect(isQueuedRuntimeStale({ updatedAtMs: 300 }, { updatedAtMs: 200 })).toBe(false);
+    expect(isQueuedRuntimeStale({ updatedAtMs: 100 }, null)).toBe(false);
+    expect(isQueuedRuntimeStale(null, { updatedAtMs: 100 })).toBe(false);
   });
 });

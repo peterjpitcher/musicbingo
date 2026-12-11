@@ -43,6 +43,19 @@ export function queueRuntime(sessionId: string, runtime: LiveRuntimeState): void
   }
 }
 
+/**
+ * Whether a save queued on this device (one that could not reach the server)
+ * is older than the game the server now holds, so sending it would put an
+ * out-of-date game over the live one. Such a save is dropped, never sent.
+ */
+export function isQueuedRuntimeStale(
+  queued: Pick<LiveRuntimeState, "updatedAtMs"> | null,
+  server: Pick<LiveRuntimeState, "updatedAtMs"> | null
+): boolean {
+  if (!queued || !server) return false;
+  return !(queued.updatedAtMs > server.updatedAtMs);
+}
+
 export function clearQueuedRuntime(sessionId: string): void {
   if (!canUseStorage()) return;
   try {
