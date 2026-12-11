@@ -782,6 +782,21 @@
     flex: 1;
   }
   .hm-ros { grid-column: 2; grid-row: 3 / 6; }
+  /* The right column as one stack: the playlist, then the run of show
+     straight under it, however tall the left column is. */
+  .hm-side {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-width: 0;
+  }
+  .hm-side > .hm-list,
+  .hm-side > .hm-ros {
+    margin-bottom: 0;
+  }
   /* The playlist is always in the right column here, played and to come. */
   .host-main--console[data-play="no"] .hm-list { display: flex; }  /* No song list to show at all (a game with no songs yet): the run of show takes the top. */
   .host-main--console[data-list="no"] .hm-ros { grid-row: 1 / 6; }
