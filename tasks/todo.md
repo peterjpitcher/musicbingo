@@ -17,6 +17,8 @@ Faults on `main` (d6ae1db): upright (669 wide) had no split at all (the rule nee
 
 - [x] Follow-up done 15 December 2026 (branch `chore/next-16-5-1`): `next` 16.4.1's security advisory, by updating to 16.5.1 (the version Cash Bingo runs); `experimental.agentUpgrade: false` stops 16.5 writing upgrade reminders into CLAUDE.md. The direct `sharp` 0.33.5 used by `lib/pdf.ts` still has a high advisory: its own change.
 
+- [x] Follow-up done 15 December 2026 (branch `chore/sharp-0-35`): the direct `sharp` moves from 0.33.5 to 0.35.6 (libvips 8.15.3 to 8.18.8), clearing its high advisory; `lib/pdf.ts` swaps the removed `failOnError: false` for `failOn: "none"` (same behaviour). Printed pack built from fixed fixtures before and after: same pages, text and images, every page pixel-identical; the default logo identical. `lib/pdf.test.ts` now runs the logo through `sharp` so CI on Linux processes an image.
+
 Left as they were (follow-ups): from the Home Screen icon, turning the phone from sideways to upright leaves the page scrolled 82px, so the top bar sits under the clock until scrolled back (iOS does the same on `main`, measured in the simulator).
 
 ---

@@ -1100,7 +1100,9 @@ async function loadFirstExistingPublicImageAsBwPngBytes(
 
 async function convertLogoToPrintablePngBytes(input: Buffer): Promise<Uint8Array | null> {
   try {
-    const base = sharp(input, { failOnError: false }).ensureAlpha();
+    // failOn "none" keeps a slightly damaged logo printable (sharp 0.35 removed
+    // the old `failOnError: false`, which meant the same thing).
+    const base = sharp(input, { failOn: "none" }).ensureAlpha();
 
     const baseStats = await base.clone().stats().catch(() => null);
     const alphaMean = baseStats?.channels?.[3]?.mean ?? 255;
