@@ -57,7 +57,7 @@ supabase/migrations/     Nothing runs them at deploy; production applies them on
 - **Scores stay secret until the Winners screen** (Peter, 13 November 2026): the points pop-up on the TV shows only the points just won, never a team's total (`ScoreToastOverlay`; the toast still carries `total` for old runtimes).
 - **Wooden spoon:** with three or more teams it goes to the second-lowest team, and to the lowest only with two. Deliberate anti-sandbagging rule, owner-confirmed 18 July 2026; never "fix" it.
 - An empty games list now means a sign-in or role problem before lost data: `lib/live/signInGuard.ts` sends a 401 to `/login` and a 403 to `/pending`; let that error propagate rather than falling back to cached data.
-- `next.config.mjs` sets `agentRules: false` so `next dev` stops writing its agent block into this file; keep it.
+- `next.config.mjs` sets `agentRules: false` so `next dev` stops writing its agent block into this file, and `experimental.agentUpgrade: false` so Next 16.5's `next dev` and `next build` stop writing an upgrade-reminders block; keep both.
 - `.claude/worktrees/<name>` does not inherit the gitignored `.env.local`. Symlink it in and restart dev, or the build stops on the sign-in variables and `/host` cannot load sessions.
 - `ARCHITECTURE.md`, `PRD.md`, `IMPLEMENTATION_PLAN.md` and `docs/architecture/` are stale; trust the code and this file.
 
