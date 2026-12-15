@@ -1405,7 +1405,8 @@ async function main() {
         await dockVisible(phone.page, "phone");
         await noOverflow(phone.page, "phone");
         await shot(phone.page, "phone-closed");
-        for (const h of await phone.page.locator(".host-bar--console .right > *").all()) {
+        // The controls sit in two groups (status, actions), which have no box of their own.
+        for (const h of await phone.page.locator(".host-bar--console .right > * > *").all()) {
           if (await h.isVisible()) {
             const hb = await h.boundingBox();
             assert.ok(hb.height >= 43.5, `phone: top bar control should be at least 44px tall (got ${hb.height})`);
@@ -1567,6 +1568,53 @@ async function main() {
         await shot(idle.page, "tablet-1000-idle");
       } finally {
         await idle.context.close();
+      }
+
+      // The iPhone Duo opened (page sizes measured on Apple's simulator, 15 December 2026). The fold is
+      // 475.5px from the page's left edge sideways and from its bottom edge upright, whatever Safari's bars
+      // or the phone's own strip (84px, on the right, from a Home Screen icon) take; half the page is wrong.
+      const duo = await openConsole("duo", { viewport: { width: 382, height: 580 }, hasTouch: true, isMobile: true });
+      try {
+        await duo.page.evaluate(() => {
+          window.__duoMarker = "still here";
+        });
+        for (const [width, height] of [[951, 585], [951, 537], [867, 587], [867, 669], [669, 867], [669, 819], [669, 869]]) {
+          const label = `Duo ${width}x${height}`;
+          await duo.page.setViewportSize({ width, height });
+          await duo.page.waitForFunction(() => document.querySelector(".hm-side")?.getBoundingClientRect().width > 0, undefined, { timeout: 5_000 });
+          const m = await duo.page.evaluate(() => {
+            const r = (s) => document.querySelector(s).getBoundingClientRect();
+            const upright = innerWidth < 800;
+            const now = r(".hm-now"), side = r(".hm-side"), list = r(".hm-list"), ros = r(".hm-ros");
+            const next = [...document.querySelectorAll("button")].find((b) => /Next Screen/.test(b.innerText)).getBoundingClientRect();
+            const lists = [...document.querySelectorAll(".hm-side .pl, .hm-side .ros")].map((e) => getComputedStyle(e).overflowY);
+            scrollTo(0, document.documentElement.scrollHeight);
+            const lastControl = r(".hm-toggles").bottom;
+            scrollTo(0, 0);
+            return {
+              upright,
+              fold: upright ? innerHeight - side.top : (now.right + side.left) / 2,
+              sideways: document.documentElement.scrollWidth > innerWidth,
+              listsSideBySide: Math.abs(list.top - ros.top) < 1 && list.right < ros.left,
+              listsScroll: lists,
+              listsFixed: getComputedStyle(document.querySelector(".hm-side")).position === "fixed",
+              nextBottom: next.bottom,
+              lastControl,
+            };
+          });
+          assert.equal(m.fold, 475.5, `${label}: the two halves meet on the fold (got ${m.fold})`);
+          assert.equal(m.sideways, false, `${label}: the page should not scroll sideways`);
+          assert.ok(m.nextBottom <= height - 34, `${label}: Next Screen sits clear of the home bar (bottom ${m.nextBottom})`);
+          if (m.upright) {
+            assert.ok(m.listsFixed && m.listsSideBySide, `${label}: the song list and run of show sit side by side below the fold`);
+            assert.deepEqual(m.listsScroll, ["auto", "auto"], `${label}: each list scrolls by itself`);
+            assert.ok(m.lastControl <= height - 475.5 + 0.5, `${label}: the last control above the fold can be scrolled into view (${m.lastControl})`);
+          }
+          await shot(duo.page, `duo-${width}x${height}`);
+        }
+        assert.equal(await duo.page.evaluate(() => window.__duoMarker), "still here", "opening and turning the Duo must not reload the console");
+      } finally {
+        await duo.context.close();
       }
 
       // Laptop: exactly the old layout. Preview showing, no setup toggle.
