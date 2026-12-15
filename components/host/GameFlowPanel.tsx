@@ -105,7 +105,10 @@ export function GameFlowPanel({
           >
             ▶ Continue Show
           </button>
-          <HoldButton label={END_SESSION_HOLD_LABEL} onDone={onEnd} danger size={44} className="flex-1" />
+          {/* The kit HoldButton draws its words in absolutely placed layers, so it has almost no
+              minimum width and a tight row squeezes it to a sliver. 170px (the width of its words
+              on two lines) makes the row wrap it onto its own line instead. */}
+          <HoldButton label={END_SESSION_HOLD_LABEL} onDone={onEnd} danger size={44} className="min-w-[170px] flex-1" />
         </div>
       ) : (
         <>
