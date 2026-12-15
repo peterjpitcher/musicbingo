@@ -1635,6 +1635,48 @@ async function main() {
       }
     });
 
+    // On a break the hold to end the session must wrap onto its own line, never shrink to a sliver
+    // (the kit HoldButton has almost no minimum width of its own). Measured at tablet sizes, 15 December 2026.
+    await runFlow(flowResults, "Flow P2: The break's hold to end the session keeps its width and its words on a tablet", async () => {
+      const context = await newStaffContext(browser, staffState, { viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
+      try {
+        await installAppDataMocks(context, { sessions: [makeLiveSessionFixture("flow-live-phone")] });
+        await installSpotifyLiveMocks(context);
+        await context.addInitScript((payload) => {
+          window.localStorage.setItem("music-bingo-live-sessions-v1", JSON.stringify([payload]));
+        }, makeLiveSessionFixture("flow-live-phone"));
+        const page = await context.newPage();
+        await page.goto(`${BASE_URL}/host/flow-live-phone`, { waitUntil: "domcontentloaded" });
+        await waitUntilEnabled(page.getByRole("button", { name: "Start Game 1" }), 15_000);
+        await page.getByRole("button", { name: "Start Game 1" }).click();
+        await page.locator(".hm-list").waitFor({ timeout: 15_000 });
+        // The break only offers Resume Game once the first song is playing.
+        await page.waitForFunction(() => /Live/.test(document.querySelector(".hm-now")?.innerText ?? ""), undefined, { timeout: 15_000 });
+        await page.getByRole("button", { name: "Show Break Screen" }).click();
+        // The break with Resume Game showing is the tightest row: three buttons.
+        await page.getByRole("button", { name: /Resume Game 1/ }).waitFor({ timeout: 10_000 });
+        const hold = page.getByRole("button", { name: /Hold to end the session/ });
+        for (const [width, height] of [[1024, 768], [1000, 760], [1100, 700], [820, 1100], [768, 1024]]) {
+          const label = `${width}x${height}`;
+          await page.setViewportSize({ width, height });
+          await page.waitForTimeout(150);
+          const m = await hold.evaluate((button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button.querySelector("span"));
+            const lines = new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size;
+            const rect = button.getBoundingClientRect();
+            return { width: rect.width, height: rect.height, textWidth: range.getBoundingClientRect().width, lines };
+          });
+          assert.ok(m.width >= 170, `${label}: the hold to end should be at least 170px wide (got ${m.width})`);
+          assert.ok(m.textWidth <= m.width, `${label}: the hold's words should fit inside it (words ${m.textWidth}, button ${m.width})`);
+          assert.ok(m.lines <= 2, `${label}: the hold's words should sit on one or two lines (got ${m.lines})`);
+          assert.ok(m.height <= 60, `${label}: the hold should stay a normal height, not tall and thin (got ${m.height})`);
+        }
+      } finally {
+        await context.close();
+      }
+    });
+
     // ------------------------------------------------ the phone remote (Peter, 11 December 2026)
     const PHONE = { viewport: { width: 820, height: 1100 }, hasTouch: true, isMobile: true };
     const openRemoteConsole = async (shared, sessionId, options = {}, init = null, setup = null) => {

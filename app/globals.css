@@ -916,7 +916,8 @@
       line-height: 41px;
     }
   }
-  /* On a break the hold to end takes its own row, so its words are not squeezed. */
+  /* The footer's hold to end or reset keeps its words on two lines here. The break row sets its own
+     minimum in GameFlowPanel, at every size. */
   .hm-flow .btn-row > [aria-label$="Press and hold."] {
     min-width: 170px;
   }
