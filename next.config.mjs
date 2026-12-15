@@ -36,6 +36,11 @@ const nextConfig = {
   // Stop `next dev` writing its agent block into CLAUDE.md (AGENTS.md is a
   // symlink to it); the project's own rules live there.
   agentRules: false,
+  experimental: {
+    // Next 16.5 also writes an "upgrade reminders" block into CLAUDE.md on
+    // `next dev` and `next build` unless this is false; false also removes it.
+    agentUpgrade: false,
+  },
   compress: true,
   // The shared kit ships TypeScript source.
   transpilePackages: ["@anchor-nights/kit"],
