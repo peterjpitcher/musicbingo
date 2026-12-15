@@ -1,7 +1,9 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
-import { renderCardsPdf, renderEventsPage } from "@/lib/pdf";
+import { loadDefaultLogoPngBytes, renderCardsPdf, renderEventsPage } from "@/lib/pdf";
 import type { Card } from "@/lib/types";
 
 const A4_WIDTH = 595.28;
@@ -41,5 +43,22 @@ describe("PDF print renderers", () => {
     const size = pdf.getPage(0).getSize();
     expect(size.width).toBeCloseTo(A4_WIDTH, 1);
     expect(size.height).toBeCloseTo(A4_HEIGHT, 1);
+  });
+
+  // Runs the default logo through sharp, so CI (Linux, like Vercel) proves the
+  // native image library loads and converts, not only that it imports.
+  it("turns the default logo into a printable PNG at its own size", async () => {
+    const source = await fs.readFile(path.join(process.cwd(), "public", "logo.png"));
+    const bytes = await loadDefaultLogoPngBytes();
+    expect(bytes).not.toBeNull();
+
+    const png = Buffer.from(bytes!);
+    expect(png.subarray(1, 4).toString("ascii")).toBe("PNG");
+    expect(png.readUInt32BE(16)).toBe(source.readUInt32BE(16));
+    expect(png.readUInt32BE(20)).toBe(source.readUInt32BE(20));
+
+    const pdf = await PDFDocument.create();
+    const image = await pdf.embedPng(bytes!);
+    expect(image.width).toBe(source.readUInt32BE(16));
   });
 });
