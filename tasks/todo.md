@@ -13,7 +13,9 @@ Faults on `main` (d6ae1db): upright (669 wide) had no split at all (the rule nee
 - [x] Apple's iPhone Duo simulator (iOS 27.3): Safari 951x537 and 669x819/902, Home Screen icon 867x587, 867x669 and 669x869; the seam at 475.5 and the dock 34px above the bottom every time; folding and opening mid-song both ways up kept the same page (no reload, no command, music playing)
 - [x] Peter's yes on the screenshots, then merge (merging is releasing): "Yes, merge it", 15 December 2026, PR #49, no live session running
 
-Left as they were (follow-ups): on a tablet at 1024 wide the break row squeezes "Hold to end the session" to a sliver (fixed here only on the Duo sideways); `next` 16.4.1 has a security advisory (the build prints it); from the Home Screen icon, turning the phone from sideways to upright leaves the page scrolled 82px, so the top bar sits under the clock until scrolled back (iOS does the same on `main`, measured in the simulator).
+- [x] Follow-up done 15 December 2026 (branch `fix/break-hold-button`): the break row's "Hold to end the session" squeezed to a sliver on tablets (and the folded phone); it now has a 170px minimum in `GameFlowPanel.tsx`, so the row wraps it onto its own line at every size. Measured before and after at 20 sizes, checked by Flow P2.
+
+Left as they were (follow-ups): `next` 16.4.1 has a security advisory (the build prints it); from the Home Screen icon, turning the phone from sideways to upright leaves the page scrolled 82px, so the top bar sits under the clock until scrolled back (iOS does the same on `main`, measured in the simulator).
 
 ---
 
