@@ -1,3 +1,22 @@
+# Fix: the host console's split view meets the iPhone Duo's fold (15 December 2026)
+
+Branch `fix/duo-split-on-the-fold`. Measured on Apple's iOS 27.3 iPhone Duo simulator (Cash Bingo spec, 15 December 2026): the inner screen is 951 by 669, the fold half way along the 951. Sideways from Safari the page is 951 wide; from the Home Screen icon 867, with the phone's 84px strip on the right. Upright 669 wide, 819 to 869 high. The fold is always 475.5px from the page's left edge sideways and from its bottom edge upright.
+
+Faults on `main` (d6ae1db): upright (669 wide) had no split at all (the rule needed 700); sideways from the icon the columns met 42px left of the fold.
+
+- [x] Sideways (860 to 960 by 480 to 700): first column ends at the fold (page padding and half the gap counted); top bar, notices and dock split at the fold too; dialogs kept in the left half
+- [x] Upright (640 to 799 by 760 to 960): controls above the fold, scrolling with the page; song list and run of show side by side in the bottom 475.5px, each scrolling by itself, over the dock; slimmer bar and notices so Pause shows above the fold
+- [x] 34px clear for the home bar as a fixed number (no `env()`, no `viewport-fit=cover`, no fold APIs)
+- [x] The console's `sideBySide` and `globals.css` read the same rules (`lib/live/splitView.ts`, checked by `splitView.test.ts`)
+- [x] WebKit: fold at 475.5 at all seven sizes in 15 states, every control reachable, nothing across the fold sideways; folded, tablet and laptop pixel-identical to `main`; folding mid-song never reloads or sends a command
+- [x] Flow P1 measures the seven sizes (Chromium and WebKit)
+- [x] Apple's iPhone Duo simulator (iOS 27.3): Safari 951x537 and 669x819/902, Home Screen icon 867x587, 867x669 and 669x869; the seam at 475.5 and the dock 34px above the bottom every time; folding and opening mid-song both ways up kept the same page (no reload, no command, music playing)
+- [x] Peter's yes on the screenshots, then merge (merging is releasing): "Yes, merge it", 15 December 2026, PR #49, no live session running
+
+Left as they were (follow-ups): on a tablet at 1024 wide the break row squeezes "Hold to end the session" to a sliver (fixed here only on the Duo sideways); `next` 16.4.1 has a security advisory (the build prints it); from the Home Screen icon, turning the phone from sideways to upright leaves the page scrolled 82px, so the top bar sits under the clock until scrolled back (iOS does the same on `main`, measured in the simulator).
+
+---
+
 # Plan: run the show from the phone, laptop in the cupboard on the TV (11 December 2026)
 
 Approved 11 December 2026 (all four phases). One PR per phase. Reviewed with Fable (independent read): viable with the engine left on the phone.

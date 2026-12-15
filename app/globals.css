@@ -682,7 +682,8 @@
   .host-bar--console {
     padding: 10px 16px;
   }
-  .host-bar--console .right > * {
+  /* The controls sit one level down, in the status and actions groups. */
+  .host-bar--console .right > * > * {
     min-height: 44px;
   }
   .host-main--console {
@@ -800,6 +801,348 @@
   /* The playlist is always in the right column here, played and to come. */
   .host-main--console[data-play="no"] .hm-list { display: flex; }  /* No song list to show at all (a game with no songs yet): the run of show takes the top. */
   .host-main--console[data-list="no"] .hm-ros { grid-row: 1 / 6; }
+}
+
+/* ---- the iPhone Duo, open: the two halves meet on the fold ----
+   The inner screen is 951 by 669 and the fold is half way along the 951.
+   Safari's bars and the phone's own strip only ever take space from the top
+   or the right, so the fold is always 475.5px from the page's left edge
+   sideways and from its bottom edge upright. Half the page is wrong. The home
+   bar is drawn over the last 34px, and from a Home Screen icon
+   env(safe-area-inset-bottom) says 0, so that is a fixed number too.
+   Each rule here is also in lib/live/splitView.ts. */
+.host-root {
+  --fold: 475.5px;
+  --home-bar: 34px;
+}
+.host-bar-status,
+.host-bar-actions {
+  display: contents;
+}
+
+/* Both ways up: slimmer notices, and the dock clears the home bar. */
+@media (min-width: 860px) and (max-width: 960px) and (min-height: 480px) and (max-height: 700px),
+  (min-width: 640px) and (max-width: 799px) and (min-height: 760px) and (max-height: 960px) {
+  .host-notes {
+    gap: 8px;
+    padding-top: 8px;
+  }
+  .host-notes > * {
+    align-items: center;
+    padding-block: 5px;
+    font-size: 15px;
+  }
+  .host-notes button {
+    padding-inline: 14px;
+  }
+  /* A long button (a long speaker name) wraps instead of squeezing the words. */
+  .host-notes > * > div:last-of-type:not(:first-of-type) {
+    flex-shrink: 1;
+    max-width: 50%;
+  }
+  .host-dock > div {
+    padding-bottom: var(--home-bar);
+  }
+  /* The speaker takes what room there is and a long name is cut short. */
+  .host-bar-actions > :first-child {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 40px;
+  }
+}
+
+/* Sideways: the same two columns, ending either side of the fold, with nothing
+   to read or press lying across it. */
+@media (min-width: 860px) and (max-width: 960px) and (min-height: 480px) and (max-height: 700px) {
+  .host-root {
+    --half-gap: 11px;
+    padding-bottom: 124px;
+  }
+  .host-bar--console,
+  .host-bar--console .right {
+    gap: 8px;
+  }
+  .host-bar--console {
+    display: grid;
+    grid-template-columns: calc(var(--fold) - 16px - var(--half-gap)) minmax(0, 1fr);
+    column-gap: calc(2 * var(--half-gap));
+    align-items: start;
+  }
+  .host-bar--console .right {
+    display: contents;
+  }
+  .host-bar-status,
+  .host-bar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .host-bar-status {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .host-bar-actions {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  .host-bar-actions > * {
+    padding-inline: 18px;
+  }
+  .host-bar-actions > :first-child {
+    max-width: 100%;
+  }
+  /* What the TV shows and Spotify share one row; a long screen name is cut short. */
+  .host-bar-status {
+    flex-wrap: nowrap;
+  }
+  .host-bar-status > * {
+    flex: none;
+    padding-inline: 12px;
+    letter-spacing: 0.04em;
+  }
+  @media (pointer: coarse) {
+    .host-bar-status > .ontv-chip {
+      display: block;
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 41px;
+    }
+  }
+  /* On a break the hold to end takes its own row, so its words are not squeezed. */
+  .hm-flow .btn-row > [aria-label$="Press and hold."] {
+    min-width: 170px;
+  }
+  /* A notice's words stay left of the fold and its button right of it. */
+  .host-notes > * > div:first-of-type {
+    flex: none;
+    width: calc(var(--fold) - 24px - 49px - var(--half-gap));
+  }
+  .host-notes > * > div:last-of-type:not(:first-of-type) {
+    margin-left: auto;
+  }
+  .host-main--console {
+    grid-template-columns: calc(var(--fold) - 24px - var(--half-gap)) minmax(0, 1fr);
+    column-gap: calc(2 * var(--half-gap));
+    padding-top: 10px;
+  }
+  .hm-side > .hm-ros {
+    align-self: stretch;
+  }
+  /* A little tighter, so Pause shows above the dock before anything is scrolled. */
+  .hm-now .np,
+  .hm-now .reveal-row {
+    margin-bottom: 10px;
+  }
+  .hm-now .prog-meta {
+    margin-bottom: 8px;
+  }
+  .host-root .hm-tvs {
+    grid-template-columns: calc(var(--fold) - 24px - var(--half-gap)) minmax(0, 1fr);
+    column-gap: calc(2 * var(--half-gap));
+    align-items: start;
+  }
+  /* Previous and Edit on the left half, Next on the right. */
+  .host-dock-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, calc(100% - var(--fold) + 21px));
+  }
+  .host-dock-row > :last-child {
+    margin-left: 12px;
+  }
+  /* Dialogs stay in the left half. */
+  .host-root .score-modal-backdrop {
+    padding: 16px calc(100% - var(--fold) + var(--half-gap)) var(--home-bar) 16px;
+  }
+  .host-root .score-modal {
+    max-height: calc(100dvh - 16px - var(--home-bar));
+  }
+  .host-root .score-team-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .host-root .score-actions {
+    justify-content: flex-start;
+  }
+}
+
+/* Upright: the controls scroll above the fold. The song list and the run of
+   show stay below it, side by side, over the Previous and Next dock. */
+@media (min-width: 640px) and (max-width: 799px) and (min-height: 760px) and (max-height: 960px) {
+  .host-root {
+    --dock: 102px;
+    padding-bottom: calc(var(--fold) + 12px);
+  }
+  .host-bar--console {
+    position: static;
+    padding: 6px 16px;
+    gap: 6px 16px;
+  }
+  /* One row of 44px: the night's name shows only where it fits beside the
+     logo (it wraps out of sight when the status pills are long). */
+  .host-bar--console .brandlock {
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    height: 44px;
+    overflow: hidden;
+    gap: 4px 12px;
+  }
+  .host-bar--console .host-title {
+    flex: 1 0 130px;
+    max-width: calc(100% - 92px);
+    font-size: 22px;
+    white-space: nowrap;
+  }
+  .host-bar--console .host-title small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+  }
+  .host-bar--console .right {
+    display: contents;
+  }
+  .host-bar-status,
+  .host-bar-actions {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+  }
+  .host-bar-actions {
+    flex: 1 0 100%;
+    max-width: 100%;
+  }
+  .host-bar-actions > * {
+    flex: none;
+    padding-inline: 14px;
+  }
+  /* The speaker takes the rest of the row, so the other three never wrap. */
+  .host-bar-actions > :first-child {
+    flex: 1 1 0;
+  }
+  .host-main--console {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 8px 24px 0;
+  }
+  .hm-now, .hm-flow, .hm-toggles, .hm-setup, .hm-tv {
+    align-self: stretch;
+    margin-bottom: 0;
+  }
+  /* Now Playing with the reveal times beside the song, so Pause and Next are
+     above the fold before anything is scrolled. */
+  .hm-now > .panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 14px;
+    padding: 10px 18px 14px;
+  }
+  .hm-now > .panel > * {
+    grid-column: 1 / -1;
+  }
+  .hm-now > .panel > h2 {
+    margin-bottom: 8px;
+  }
+  .hm-now .np {
+    grid-column: 1;
+    grid-row: 2;
+    margin-bottom: 8px;
+  }
+  .hm-now .np-art {
+    width: 76px;
+    height: 76px;
+  }
+  .hm-now .np-title {
+    font-size: 24px;
+  }
+  .hm-now .np-artist {
+    margin-top: 2px;
+    line-height: 1.2;
+  }
+  .hm-now .np-tags {
+    margin-top: 5px;
+  }
+  .hm-now .reveal-row {
+    grid-column: 2;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: auto auto;
+    align-content: center;
+    justify-items: stretch;
+    margin-bottom: 8px;
+    text-align: center;
+  }
+  .hm-now .prog {
+    margin: 0 0 6px;
+  }
+  .hm-now .prog-meta {
+    margin-bottom: 8px;
+  }
+  .hm-side {
+    position: fixed;
+    inset: auto 0 0;
+    height: var(--fold);
+    display: flex;
+    flex-direction: row;
+    gap: 14px;
+    padding: 12px 24px calc(var(--dock) + 10px);
+    border-top: 1px solid var(--border-gold);
+    background: var(--bg);
+  }
+  .host-main--console .hm-side > .hm-list,
+  .host-main--console .hm-side > .hm-ros {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-self: stretch;
+    min-width: 0;
+    max-height: none;
+    margin: 0;
+    overflow: hidden;
+  }
+  .hm-side .panel {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 12px 8px 8px 14px;
+  }
+  .hm-side .panel > h2 {
+    margin-bottom: 8px;
+    padding-right: 6px;
+    letter-spacing: 0.12em;
+  }
+  .hm-side .panel > h2 .meta {
+    white-space: nowrap;
+  }
+  .hm-side .pl,
+  .hm-side .ros {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overscroll-behavior: contain;
+  }
+  .host-dock-row {
+    flex-wrap: nowrap;
+  }
+  /* Dialogs stay centred, clear of the home bar. */
+  .host-root .score-modal-backdrop {
+    padding-bottom: calc(var(--home-bar) + 12px);
+  }
+  .host-root .score-modal {
+    max-height: calc(100dvh - 28px - var(--home-bar) - 12px);
+  }
+  .host-dock-row > * {
+    padding-inline: 20px;
+  }
 }
 
 /* ---- panels: the kit card ---- */

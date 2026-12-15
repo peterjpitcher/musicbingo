@@ -32,6 +32,7 @@ import { PlaylistPanel } from "@/components/host/PlaylistPanel";
 import { AwardPointsModal, type AwardPreset } from "@/components/host/AwardPointsModal";
 import { SpeakerModal } from "@/components/host/SpeakerModal";
 import { speakerMismatch } from "@/lib/live/speaker";
+import { SPLIT_VIEW_QUERY } from "@/lib/live/splitView";
 import { SCREEN_REGISTRY } from "@/components/screens/registry";
 import { ScoreToastOverlay } from "@/components/screens/ScoreToastOverlay";
 import { EditContext, type EditContextValue } from "@/components/motifs/EditContext";
@@ -576,12 +577,11 @@ export default function HostSessionControllerPage() {
     return () => query.removeEventListener?.("change", onChange);
   }, []);
   // The split view (an unfolded phone or a tablet): the playlist and the run
-  // of show share the right column. Must match the two-column rule in
-  // app/globals.css.
+  // of show share one half. The same rules are in app/globals.css.
   const [sideBySide, setSideBySide] = useState<boolean>(false);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia("(max-width: 1080px) and (min-width: 700px) and (min-height: 480px)");
+    const query = window.matchMedia(SPLIT_VIEW_QUERY);
     setSideBySide(query.matches);
     const onChange = (): void => setSideBySide(query.matches);
     query.addEventListener?.("change", onChange);
@@ -2457,7 +2457,10 @@ export default function HostSessionControllerPage() {
                 <small>{session?.name ?? effectiveBrand.name} · Host Controller</small>
               </div>
             </div>
+            {/* Two groups, so an open iPhone Duo can keep each one clear of the
+                fold; everywhere else they are display: contents. */}
             <div className="right">
+              <div className="host-bar-status">
               {/* What the TV shows now (phone and tablet only, where the preview is folded away) */}
               <span className="ontv-chip" data-testid="on-tv-chip">
                 On TV: {SHOW_SCREENS.find((s) => s.id === currentScreenId)?.short ?? currentScreenId}
@@ -2471,6 +2474,8 @@ export default function HostSessionControllerPage() {
                   ? "Manual Mode"
                   : "Spotify Connected"}
               </span>
+              </div>
+              <div className="host-bar-actions">
               {/* Speaker pin: the Spotify app the music must play on */}
               <button
                 type="button"
@@ -2509,11 +2514,12 @@ export default function HostSessionControllerPage() {
               <Link href="/host" className={buttonClass({ variant: "outline", size: "sm" })}>
                 Back to Sessions
               </Link>
+              </div>
             </div>
           </div>
 
           {/* ---- System-state banners (the kit Banner) ---- */}
-          <div className="mx-auto flex max-w-[1560px] flex-col gap-3 px-4 pt-4 sm:px-6">
+          <div className="host-notes mx-auto flex max-w-[1560px] flex-col gap-3 px-4 pt-4 sm:px-6">
             {isController && !isPhone && (
               <Banner tone="info">This laptop is running the show. Keep this window visible.</Banner>
             )}
@@ -2719,7 +2725,7 @@ export default function HostSessionControllerPage() {
               </div>
 
               {/* Run Of Show panel: here on the laptop and in a single column;
-                  under the playlist in the split view (see sideBySide). */}
+                  beside or under the playlist in the split view (see sideBySide). */}
               {!sideBySide && rosPanel}
             </div>
 
@@ -2838,8 +2844,8 @@ export default function HostSessionControllerPage() {
               </fieldset>
               </div>
 
-              {/* Playlist panel: the songs played and to come. Always in the right
-                  column of the split layout; off the play screens the laptop
+              {/* Playlist panel: the songs played and to come. Always in its own
+                  half of the split layout; off the play screens the laptop
                   layout hides it with CSS (data-play="no"). */}
               {sideBySide ? (
                 // Split view: the playlist, then the run of show straight under
@@ -2930,8 +2936,8 @@ export default function HostSessionControllerPage() {
           </section>
 
           {/* ---- The dock: move the show on, always in the same place (spec S4.1) ---- */}
-          <Dock widthClassName="max-w-[1560px]">
-            <div className="flex flex-wrap gap-[10px]">
+          <Dock widthClassName="max-w-[1560px]" className="host-dock">
+            <div className="host-dock-row flex flex-wrap gap-[10px]">
               <button
                 type="button"
                 className={buttonClass({ variant: "outline", size: "lg", className: "flex-1" })}
