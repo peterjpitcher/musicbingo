@@ -8,7 +8,7 @@ A single-operator internal tool for running Music Bingo nights at The Anchor (th
 
 ## Stack
 
-- **Next.js 16.4.1** (not 15), React 19.2, TypeScript 5.5. `proxy.ts` (Next 16's middleware) is the kit's sign-in adapter. Node 24 (`.nvmrc`, matching the Vercel project's Node.js 24.x).
+- **Next.js 16.5.1** (not 15), React 19.2, TypeScript 5.5. `proxy.ts` (Next 16's middleware) is the kit's sign-in adapter. Node 24 (`.nvmrc`, matching the Vercel project's Node.js 24.x).
 - Tests: **Vitest**, **Playwright** flows (`scripts/e2e-flows.mjs`) and **pytest** for the legacy Python module; not Jest. ESLint 9 flat config, `no-explicit-any` off.
 
 ## Commands
