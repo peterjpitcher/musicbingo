@@ -15,7 +15,9 @@ Faults on `main` (d6ae1db): upright (669 wide) had no split at all (the rule nee
 
 - [x] Follow-up done 15 December 2026 (branch `fix/break-hold-button`): the break row's "Hold to end the session" squeezed to a sliver on tablets (and the folded phone); it now has a 170px minimum in `GameFlowPanel.tsx`, so the row wraps it onto its own line at every size. Measured before and after at 20 sizes, checked by Flow P2.
 
-Left as they were (follow-ups): `next` 16.4.1 has a security advisory (the build prints it); from the Home Screen icon, turning the phone from sideways to upright leaves the page scrolled 82px, so the top bar sits under the clock until scrolled back (iOS does the same on `main`, measured in the simulator).
+- [x] Follow-up done 15 December 2026 (branch `chore/next-16-5-1`): `next` 16.4.1's security advisory, by updating to 16.5.1 (the version Cash Bingo runs); `experimental.agentUpgrade: false` stops 16.5 writing upgrade reminders into CLAUDE.md. The direct `sharp` 0.33.5 used by `lib/pdf.ts` still has a high advisory: its own change.
+
+Left as they were (follow-ups): from the Home Screen icon, turning the phone from sideways to upright leaves the page scrolled 82px, so the top bar sits under the clock until scrolled back (iOS does the same on `main`, measured in the simulator).
 
 ---
 
