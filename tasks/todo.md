@@ -11,7 +11,7 @@ Faults on `main` (d6ae1db): upright (669 wide) had no split at all (the rule nee
 - [x] WebKit: fold at 475.5 at all seven sizes in 15 states, every control reachable, nothing across the fold sideways; folded, tablet and laptop pixel-identical to `main`; folding mid-song never reloads or sends a command
 - [x] Flow P1 measures the seven sizes (Chromium and WebKit)
 - [x] Apple's iPhone Duo simulator (iOS 27.3): Safari 951x537 and 669x819/902, Home Screen icon 867x587, 867x669 and 669x869; the seam at 475.5 and the dock 34px above the bottom every time; folding and opening mid-song both ways up kept the same page (no reload, no command, music playing)
-- [ ] Peter's yes on the screenshots, then merge (merging is releasing)
+- [x] Peter's yes on the screenshots, then merge (merging is releasing): "Yes, merge it", 15 December 2026, PR #49, no live session running
 
 Left as they were (follow-ups): on a tablet at 1024 wide the break row squeezes "Hold to end the session" to a sliver (fixed here only on the Duo sideways); `next` 16.4.1 has a security advisory (the build prints it); from the Home Screen icon, turning the phone from sideways to upright leaves the page scrolled 82px, so the top bar sits under the clock until scrolled back (iOS does the same on `main`, measured in the simulator).
 
