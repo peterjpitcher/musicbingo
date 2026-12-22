@@ -34,7 +34,20 @@ const DUPLICATE_LINES = new Set(['[music-bingo] /api/generate failed:']);
 // into one message and keeps the pieces of in extra.arguments.
 const ACTION_LEAD = /^\[action:([^\]]+)\]/;
 
+// Node writes this one notice to stderr on a cold start, and it arrives as an error. Nothing is wrong and
+// nothing here can act on it. Only this exact notice, and only off the console: any other ExperimentalWarning,
+// and the same words thrown as an error, are still sent.
+const NODE_LOADER_NOTICE =
+  /^\(node:\d+\) ExperimentalWarning: vm\.USE_MAIN_CONTEXT_DEFAULT_LOADER is an experimental feature and might change at any time(?:\n|$)/;
+
+function isNodeLoaderNotice(event: ErrorEvent): boolean {
+  const first = event.exception?.values?.[0];
+  if (event.platform !== 'node' || first?.mechanism?.type !== 'auto.core.capture_console') return false;
+  return [event.message, first.value].some((text) => NODE_LOADER_NOTICE.test(text ?? ''));
+}
+
 export function isExpected(event: ErrorEvent): boolean {
+  if (isNodeLoaderNotice(event)) return true;
   const args = event.extra?.arguments;
   const lead = Array.isArray(args) && typeof args[0] === 'string' ? args[0] : (event.logentry?.message ?? event.message ?? '');
   const scope = ACTION_LEAD.exec(lead)?.[1]?.toLowerCase();
