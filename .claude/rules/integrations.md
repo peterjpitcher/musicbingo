@@ -10,6 +10,10 @@ paths:
   - "components/promo/**"
   - "lib/reviewLink.ts"
   - "lib/reportError.ts"
+  - "lib/sentry/**"
+  - "instrumentation*.ts"
+  - "app/api/monitoring/**"
+  - "app/global-error.tsx"
   - "lib/errorSink.ts"
   - "lib/anchorApiEnv.ts"
   - "app/api/errors/**"
@@ -31,3 +35,4 @@ paths:
 - Brand logos live in `brand-assets` and default logo paths are confined to `public/`. Screens no longer take per-venue colours or fonts: every screen uses The Anchor look, and the venue page edits only the name, logos, messages, QR links and event feed.
 - **Archived venues:** `brands.archived_at` hides a venue from every selector and the venue page, and `PUT /api/sessions/[id]/brand` refuses one. Games that still point at an archived venue render in the default venue's look on screen (`resolveScreenBrandConfig`); printed packs keep `resolveBrandConfig`.
 - **Error sink:** `lib/reportError.ts` (the kit reporter) logs redacted failures from the API routes and, when `ERROR_SINK_URL` and `ERROR_SINK_TOKEN` are set, posts them to `/api/errors`, which stores them in `public.app_errors` (service role only, RLS on, anon and authenticated revoked).
+- **Sentry (19 Dec 2026):** `lib/sentry/`, `instrumentation.ts`, `instrumentation-client.ts`, `app/global-error.tsx` and `/api/monitoring`. A complete no-op unless `NEXT_PUBLIC_SENTRY_DSN` is a well-formed https DSN and `NODE_ENV` is production; a malformed one means off, never a failed build. Errors only: no tracing, replay, source maps, `withSentryConfig` or tunnel route. The browser SDK loads lazily after a first error and posts to our own `/api/monitoring` (a public route, `error-report-relay` in `lib/auth/routeRegistry.ts`; `proxy.ts` lists only staff pages, so nothing changed there; it forwards only to the DSN's own project). Every event passes `scrubEvent` (game ids, signed host and TV link tokens, access cookie names, browser storage keys, pairing codes, Spotify codes, tokens, client secret, device ids, playlist ids and owners, names, phone numbers) and a throttle (the same fault once in five minutes). The browser never reports a dropped connection, an abort or a realtime disconnect, and sends at most 20 reports a page, so a poll or reconnect loop on poor signal costs nothing. Server `console.error` lines (including the kit's `reportError`) reach Sentry through `captureConsoleIntegration`; deliberate refusals are listed in `isExpected` in `lib/sentry/server.ts`. `app_errors` and `/api/errors` are unchanged. The browser tests run in node with stand-in globals (no jsdom here).

@@ -3,6 +3,7 @@ paths:
   - "lib/buildEnv.mjs"
   - "next.config.mjs"
   - ".env.example"
+  - "lib/sentry/settings.ts"
   - "lib/siteUrl.ts"
   - "vercel.json"
 ---
@@ -28,6 +29,7 @@ Next reads `.env.local` only at startup, so restart `npm run dev` after changing
 | `LIVE_LINK_SECRET` | Every build | Signs host and TV links, at least 16 characters, nothing else falls back. Links made before M-9 stop working whatever its value |
 | `CRON_SECRET` | Production | Vercel Cron's bearer for `/api/cron/auth-maintenance`, at least 32 characters |
 | `ERROR_SINK_URL`, `ERROR_SINK_TOKEN` | Optional | Set both to store reports in `app_errors`: the URL is this app's `/api/errors` (https), the token at least 32 characters |
+| `NEXT_PUBLIC_SENTRY_DSN` | Optional | Sentry error reports, production only and built in, so set it in Vercel (Production) and redeploy. Empty or malformed means off, and never fails a build. `NEXT_PUBLIC_SENTRY_ENVIRONMENT` and `NEXT_PUBLIC_SENTRY_RELEASE` are set by `next.config.mjs` from `VERCEL_ENV` and `VERCEL_GIT_COMMIT_SHA` |
 | `ANCHOR_API_KEY` | Production | Music Bingo's management API key (`read:events`) for the TV's events and the printed pack; must look like `anch_...`. Previews and local runs go without |
 | `ANCHOR_API_BASE_URL` | Optional | Defaults to `https://management.orangejelly.co.uk/api`; https |
 | `MANAGEMENT_API_TOKEN`, `MANAGEMENT_API_BASE_URL` | Deprecated | The old names, still read for one release (the build and the server log a rename note); remove the fallback in the release after M-7 |

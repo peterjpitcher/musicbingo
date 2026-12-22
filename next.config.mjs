@@ -3,6 +3,7 @@ import { buildIdFromEnv } from "@anchor-nights/kit/env";
 import { EVENT_IMAGE_REMOTE_PATTERN } from "@anchor-nights/kit/events/image-host";
 
 import { validateMusicBingoEnv } from "./lib/buildEnv.mjs";
+import { readSentryLabels } from "./lib/sentry/labels.mjs";
 
 // Fails the build (and `next dev` start-up) naming every missing or malformed
 // variable. See lib/buildEnv.mjs for what each build needs.
@@ -44,8 +45,9 @@ const nextConfig = {
   compress: true,
   // The shared kit ships TypeScript source.
   transpilePackages: ["@anchor-nights/kit"],
-  // The release this bundle was built from, for the kit's build-update check.
-  env: { NEXT_PUBLIC_BUILD_ID: buildIdFromEnv() },
+  // The release this bundle was built from, for the kit's build-update check,
+  // and the labels Sentry reports under (lib/sentry/labels.mjs).
+  env: { NEXT_PUBLIC_BUILD_ID: buildIdFromEnv(), ...readSentryLabels() },
   images: {
     formats: ["image/avif", "image/webp"],
     remotePatterns: [

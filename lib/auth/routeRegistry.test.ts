@@ -106,8 +106,8 @@ describe("the route registry", () => {
     expect(onDisk).not.toContain("/api/admin/unlock");
   });
 
-  test("34 routes, 27 of them for signed-in staff only (including all 13 Spotify routes)", () => {
-    expect(ROUTE_REGISTRY).toHaveLength(34);
+  test("35 routes, 27 of them for signed-in staff only (including all 13 Spotify routes)", () => {
+    expect(ROUTE_REGISTRY).toHaveLength(35);
     expect(ROUTE_REGISTRY.filter((r) => r.protection === "staff")).toHaveLength(27);
     const spotify = ROUTE_REGISTRY.filter((r) => r.path.startsWith("/api/spotify/"));
     expect(spotify).toHaveLength(13);
@@ -119,9 +119,10 @@ const everyCall = ROUTE_REGISTRY.flatMap((entry) => entry.methods.map((method) =
 const staffCalls = everyCall.filter((c) => c.protection === "staff" || c.protection === "tv-display");
 // The pairing endpoint is open by design (it hands an unpaired TV a code);
 // what it must never do for an anonymous caller is pair it. The events route
-// is open by design too (the website's own events, no game or key). Both are
-// proved below.
-const OPEN_BY_DESIGN = new Set(["tv-pairing", "public-events"]);
+// is open by design too (the website's own events, no game or key), and so is
+// the error-report relay (a page that failed to load has errors too). All
+// three are proved below.
+const OPEN_BY_DESIGN = new Set(["tv-pairing", "public-events", "error-report-relay"]);
 const guardedCalls = everyCall.filter((c) => !OPEN_BY_DESIGN.has(c.protection));
 
 describe("an anonymous caller is refused by every route", () => {
@@ -232,6 +233,27 @@ describe("the events route gives an anonymous caller only the public events", ()
     // No key: the screens show their "See what's on" loop, never invented events.
     expect(body).toMatchObject({ status: "missing_config", events: [], nights: [] });
     expect(res.headers.get("cache-control")).toBe("public, s-maxage=60, stale-while-revalidate=300");
+    expect(dataTouched).not.toHaveBeenCalled();
+  });
+});
+
+describe("the error-report relay gives an anonymous caller nothing", () => {
+  test("POST /api/monitoring needs no sign-in, reads no game data and makes no network call while reporting is off", async () => {
+    authoriseRoute.mockResolvedValue({ ok: false, response: jsonResponse(401, "unauthenticated") });
+    const handler = await handlerFor("/api/monitoring", "POST");
+    const res = await handler(request("/api/monitoring", "POST"), PARAMS);
+    // Off in a test build (it is on only in production with a Sentry address), so nothing is forwarded.
+    expect(res.status).toBe(204);
+    expect(authoriseRoute).not.toHaveBeenCalled();
+    expect(dataTouched).not.toHaveBeenCalled();
+  });
+
+  test("GET /api/monitoring answers 405, never cached", async () => {
+    const handler = await handlerFor("/api/monitoring", "GET");
+    const res = await handler(request("/api/monitoring", "GET"), PARAMS);
+    expect(res.status).toBe(405);
+    expect(res.headers.get("allow")).toBe("POST");
+    expect(res.headers.get("cache-control")).toBe("no-store");
     expect(dataTouched).not.toHaveBeenCalled();
   });
 });
