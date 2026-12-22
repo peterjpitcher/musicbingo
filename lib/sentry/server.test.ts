@@ -14,7 +14,8 @@ vi.mock('./settings', () => ({
 }));
 
 import * as Sentry from '@sentry/nextjs';
-import { captureRequestError, startServerReporting } from './server';
+import type { ErrorEvent } from '@sentry/nextjs';
+import { captureRequestError, isExpected, startServerReporting } from './server';
 
 const LONG = 'Zk3fixtureTokenThatIsFortyThreeCharacters-_';
 // A game's id, the signed host link token, a Spotify device id and a playlist id, as the app and Spotify
@@ -225,5 +226,47 @@ describe('startServerReporting', () => {
     await settle();
     // The transport did try, and the refusal stayed inside Sentry.
     expect(blocked.length).toBeGreaterThan(0);
+  });
+});
+
+// Built by hand for the two places the words can arrive, then once through the real console capture.
+const LOADER_NOTICE =
+  '(node:8) ExperimentalWarning: vm.USE_MAIN_CONTEXT_DEFAULT_LOADER is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)';
+const OTHER_NOTICE = '(node:8) ExperimentalWarning: a made-up feature is experimental';
+
+function nodeEvent(text: { message?: string; value?: string }, mechanism = 'auto.core.capture_console'): ErrorEvent {
+  return {
+    type: undefined,
+    platform: 'node',
+    message: text.message,
+    exception: { values: [{ value: text.value, mechanism: { type: mechanism } }] },
+  };
+}
+
+describe("Node's start-up loader notice", () => {
+  it('should drop the notice from console capture when it is in the message', () => {
+    expect(isExpected(nodeEvent({ message: LOADER_NOTICE }))).toBe(true);
+  });
+
+  it('should drop the notice from console capture when it is in the exception value', () => {
+    expect(isExpected(nodeEvent({ value: LOADER_NOTICE }))).toBe(true);
+  });
+
+  it('should keep another ExperimentalWarning', () => {
+    expect(isExpected(nodeEvent({ message: OTHER_NOTICE, value: OTHER_NOTICE }))).toBe(false);
+  });
+
+  it('should keep the same text when it did not come from console capture', () => {
+    expect(isExpected(nodeEvent({ message: LOADER_NOTICE, value: LOADER_NOTICE }, 'generic'))).toBe(false);
+  });
+
+  it('should not send the notice when it is printed to the console, and should still send another warning', async () => {
+    console.error(LOADER_NOTICE);
+    console.error(OTHER_NOTICE);
+    const event = await sent();
+    await settle();
+
+    expect(event).toContain('a made-up feature');
+    expect(fetched).toHaveLength(1);
   });
 });
