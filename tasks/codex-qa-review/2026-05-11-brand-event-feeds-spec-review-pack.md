@@ -2,7 +2,7 @@
 
 **Generated:** 2026-05-11
 **Mode:** A (A=Adversarial / B=Code / C=Spec Compliance)
-**Project root:** `/Users/peterpitcher/Cursor/OJ-MusicBingo/.claude/worktrees/musing-snyder-91248f`
+**Project root:** `/Users/peterpitcher/Cursor/anchorNights/musicBingo/.claude/worktrees/musing-snyder-91248f`
 **Base ref:** `HEAD`
 **HEAD:** `c413fc0`
 **Diff range:** `HEAD`
