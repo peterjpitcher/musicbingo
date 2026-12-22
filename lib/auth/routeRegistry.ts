@@ -23,6 +23,12 @@
  *                           design, read only, holds only what the pub's
  *                           website already shows (no game, token or key);
  *                           the management key stays on the server
+ *   error-report-relay      the browser's error reports (lib/sentry): open by
+ *                           design, because a page that failed to load has
+ *                           errors too; answers 204 and does nothing without
+ *                           a Sentry address, and otherwise passes a scrubbed
+ *                           report on to our own Sentry project only, held to a
+ *                           size and a rate; reads and changes no game data
  */
 
 export type Protection =
@@ -33,7 +39,8 @@ export type Protection =
   | "host-link-token"
   | "error-sink-bearer"
   | "cron-secret"
-  | "public-events";
+  | "public-events"
+  | "error-report-relay";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
 
@@ -43,7 +50,7 @@ export interface RouteEntry {
   methods: readonly HttpMethod[];
   protection: Protection;
   /** Who calls it. */
-  caller: "staff browser" | "TV browser" | "server" | "Vercel Cron" | "Spotify redirect";
+  caller: "staff browser" | "TV browser" | "any browser" | "server" | "Vercel Cron" | "Spotify redirect";
   /** What it changes, whatever the HTTP method says. */
   sideEffects: string;
 }
@@ -57,6 +64,7 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = Object.freeze([
   { path: "/api/display/[id]/snapshot", methods: ["GET"], protection: "tv-display", caller: "TV browser", sideEffects: "none (read); a paired TV's last-seen time, at most once a minute" },
   { path: "/api/errors", methods: ["GET", "POST"], protection: "error-sink-bearer", caller: "server", sideEffects: "POST stores a redacted error report; GET answers 405" },
   { path: "/api/generate", methods: ["POST"], protection: "staff", caller: "staff browser", sideEffects: "none stored (builds the event pack)" },
+  { path: "/api/monitoring", methods: ["GET", "POST"], protection: "error-report-relay", caller: "any browser", sideEffects: "POST passes a scrubbed error report to our Sentry project (nothing without a Sentry address); GET answers 405" },
   { path: "/api/screen/events", methods: ["GET"], protection: "public-events", caller: "TV browser", sideEffects: "none (read); the upcoming events from the management app, cached for 60 seconds" },
   { path: "/api/sessions", methods: ["GET", "PUT"], protection: "staff", caller: "staff browser", sideEffects: "PUT saves a game" },
   { path: "/api/sessions/[id]", methods: ["GET", "DELETE"], protection: "staff", caller: "staff browser", sideEffects: "DELETE removes a game" },

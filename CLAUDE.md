@@ -43,11 +43,12 @@ app/admin                Staff: invites, roles, deactivation (admins only)
 app/account              Own account and change password
 app/login, pending, forgot-password, invite, auth/*   Kit sign-in screens
 app/guest/[id]           Retired stub
-app/api/*                sessions, display, spotify, brands, generate, errors, cron/auth-maintenance
+app/api/*                sessions, display, spotify, brands, generate, errors, monitoring (error reports to Sentry), cron/auth-maintenance
 lib/auth/                Kit wiring (server.ts), route gate, route registry, cron check
 lib/supabase/            service.ts (service role), admin.ts, server.ts (sign-in client)
 lib/live/                Runtime types, reveal, run of show, repo, sync, control lock, link tokens, tonight's game, TV access, sign-in guard
 lib/tv-pairing.ts        The kit's TV pairing, wired to this app
+lib/sentry/, instrumentation*.ts, app/global-error.tsx   Error reporting (no-op without NEXT_PUBLIC_SENTRY_DSN); see .claude/rules/integrations.md
 scripts/bootstrap-first-admin.mjs   Prints the first admin's invite link
 supabase/migrations/     Nothing runs them at deploy; production applies them only through the prod-migrate skill (Supabase connector) in an approved change, never db push
 ```
