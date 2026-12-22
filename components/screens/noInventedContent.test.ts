@@ -81,10 +81,16 @@ describe("ThankYou on the TV (spec M-7: the kit's promo ThankYou)", () => {
   });
 
   it("shows the next Music Bingo from the feed with its London date", () => {
-    const html = renderThankYou({ feed: feedWith([MUSIC_DEC_18]), reviewUrl: REVIEW });
-    expect(html).toContain("What&#x27;s on next");
-    expect(html).toContain("Test Music Bingo Christmas");
-    expect(html).toContain("18");
+    // The fixture night is 18 December 2026: the clock is pinned before it, so the night is still "next".
+    vi.useFakeTimers({ now: new Date("2026-11-20T18:00:00.000Z") });
+    try {
+      const html = renderThankYou({ feed: feedWith([MUSIC_DEC_18]), reviewUrl: REVIEW });
+      expect(html).toContain("What&#x27;s on next");
+      expect(html).toContain("Test Music Bingo Christmas");
+      expect(html).toContain("18");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("asks for feedback without asking for a rating or steering to Google", () => {
