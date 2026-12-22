@@ -24,4 +24,4 @@ None. File compiles cleanly with `npx tsc --noEmit`.
 
 ## Files modified
 
-- `/Users/peterpitcher/Cursor/OJ-MusicBingo/lib/spotifyWeb.ts` — three functions appended (existing code untouched)
+- `/Users/peterpitcher/Cursor/anchorNights/musicBingo/lib/spotifyWeb.ts` — three functions appended (existing code untouched)

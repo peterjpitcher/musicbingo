@@ -2,7 +2,7 @@
 
 **Generated:** 2026-05-10
 **Mode:** A (A=Adversarial / B=Code / C=Spec Compliance)
-**Project root:** `/Users/peterpitcher/Cursor/OJ-MusicBingo`
+**Project root:** `/Users/peterpitcher/Cursor/anchorNights/musicBingo`
 **Base ref:** `main`
 **HEAD:** `d2acf7a`
 **Diff range:** `main...HEAD`

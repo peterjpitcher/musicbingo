@@ -2,7 +2,7 @@
 
 **Generated:** 2026-05-10
 **Mode:** B (A=Adversarial / B=Code / C=Spec Compliance)
-**Project root:** `/Users/peterpitcher/Cursor/OJ-MusicBingo/.claude/worktrees/stupefied-swirles-7f4d3b`
+**Project root:** `/Users/peterpitcher/Cursor/anchorNights/musicBingo/.claude/worktrees/stupefied-swirles-7f4d3b`
 **Base ref:** `HEAD`
 **HEAD:** `e425c7f`
 **Diff range:** `HEAD`

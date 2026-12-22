@@ -173,7 +173,7 @@
 - [ ] **Step 4: Type-check**
 
   ```bash
-  cd /Users/peterpitcher/Cursor/OJ-MusicBingo && npm run typecheck
+  cd /Users/peterpitcher/Cursor/anchorNights/musicBingo && npm run typecheck
   ```
 
   Expected: zero errors.
@@ -455,7 +455,7 @@
 - [ ] **Step 6: Type-check**
 
   ```bash
-  cd /Users/peterpitcher/Cursor/OJ-MusicBingo && npm run typecheck
+  cd /Users/peterpitcher/Cursor/anchorNights/musicBingo && npm run typecheck
   ```
 
   Expected: zero errors.

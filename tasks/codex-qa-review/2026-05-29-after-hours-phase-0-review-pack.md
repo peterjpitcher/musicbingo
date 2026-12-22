@@ -2,7 +2,7 @@
 
 **Generated:** 2026-05-29
 **Mode:** B (A=Adversarial / B=Code / C=Spec Compliance)
-**Project root:** `/Users/peterpitcher/Cursor/OJ-MusicBingo/.claude/worktrees/nice-cohen-6dbea6`
+**Project root:** `/Users/peterpitcher/Cursor/anchorNights/musicBingo/.claude/worktrees/nice-cohen-6dbea6`
 **Base ref:** `7a3a555`
 **HEAD:** `795fbe8`
 **Diff range:** `7a3a555...HEAD`

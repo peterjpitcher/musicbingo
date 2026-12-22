@@ -2,7 +2,7 @@
 
 **Generated:** 2026-05-09
 **Mode:** A (A=Adversarial / B=Code / C=Spec Compliance)
-**Project root:** `/Users/peterpitcher/Cursor/OJ-MusicBingo/.claude/worktrees/quizzical-fermi-daf28c`
+**Project root:** `/Users/peterpitcher/Cursor/anchorNights/musicBingo/.claude/worktrees/quizzical-fermi-daf28c`
 **Base ref:** `main`
 **HEAD:** `49dd242`
 **Diff range:** `main...HEAD`
