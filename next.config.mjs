@@ -1,6 +1,6 @@
 import { securityHeaders } from "@anchor-nights/kit/auth/headers";
 import { buildIdFromEnv } from "@anchor-nights/kit/env";
-import { EVENT_IMAGE_REMOTE_PATTERN } from "@anchor-nights/kit/events/image-host";
+import { eventImageRemotePatterns } from "@anchor-nights/kit/events/image-host";
 
 import { validateMusicBingoEnv } from "./lib/buildEnv.mjs";
 import { readSentryLabels } from "./lib/sentry/labels.mjs";
@@ -53,9 +53,9 @@ const nextConfig = {
     remotePatterns: [
       { protocol: "https", hostname: "i.scdn.co" }, // Spotify CDN album art
       // Event artwork on the TV's events loops (spec M-7), from the management
-      // app's event-images bucket only. The kit draws it through Next's
-      // optimiser, so the browser loads it from this origin.
-      EVENT_IMAGE_REMOTE_PATTERN,
+      // app's event-images bucket and any place in EVENT_IMAGE_BASE_URLS.
+      // The kit draws it through Next's optimiser, so the browser loads it from this origin.
+      ...eventImageRemotePatterns(),
     ],
   },
   async headers() {
